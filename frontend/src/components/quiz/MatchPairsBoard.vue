@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ComponentPublicInstance } from 'vue'
 import type { ExerciseMatchCard, MatchPairResult } from '@/api/exercises.ts'
+import type { MatchCardShortcut } from '@/lib/matchShortcuts.ts'
+import { Kbd } from '@/components/ui/kbd'
 
 type MatchCardVisualState = 'idle' | 'selected' | 'green' | 'yellow' | 'red'
 type MatchVocabularyState = {
@@ -48,6 +50,7 @@ const PLACEMENT_ATTEMPTS = 6000
 
 const props = defineProps<{
     cards: ExerciseMatchCard[]
+    cardShortcuts: Record<string, MatchCardShortcut>
     selectedCardIds: string[]
     vocabularyStates: Record<string, MatchVocabularyState>
     cardWrongAttempts: Record<string, number>
@@ -233,7 +236,18 @@ function estimateCardHeight(card: ExerciseMatchCard, width: number): number {
     const averageCharacterWidth = 8
     const charactersPerLine = clamp(Math.floor(contentWidth / averageCharacterWidth), 6, 18)
     const lines = clamp(Math.ceil(card.word.length / charactersPerLine), 1, 5)
-    return Math.max(64, 34 + lines * 19)
+    const shortcutHeight = props.cardShortcuts[card.id]?.letterRange == null ? 12 : 0
+    return Math.max(64, 34 + lines * 19 + shortcutHeight)
+}
+
+function getMatchCardWordParts(card: ExerciseMatchCard) {
+    const range = props.cardShortcuts[card.id]?.letterRange
+    if (!range) return [{ text: card.word, isShortcut: false }]
+    return [
+        { text: card.word.slice(0, range.start), isShortcut: false },
+        { text: card.word.slice(range.start, range.end), isShortcut: true },
+        { text: card.word.slice(range.end), isShortcut: false },
+    ].filter((part) => part.text.length > 0)
 }
 
 function isInsideCircle(x: number, y: number, width: number, height: number, size: number): boolean {
@@ -569,7 +583,13 @@ onBeforeUnmount(() => {
             :ref="(element) => setCardRef(card.id, element)"
             type="button"
             :disabled="disabled || isMatchCardResolved(card)"
-            :class="getMatchCardClass(card)"
+            :aria-pressed="selectedCardIds.includes(card.id)"
+            :aria-keyshortcuts="cardShortcuts[card.id]?.keys.join(' ')"
+            :title="cardShortcuts[card.id] ? `${card.word} (${cardShortcuts[card.id].label})` : card.word"
+            :class="[
+                getMatchCardClass(card),
+                { 'quiz-match-card--digit-shortcut': cardShortcuts[card.id]?.letterRange == null },
+            ]"
             :style="{
                 left: `${cardLayouts[card.id]?.x ?? boardSize / 2}px`,
                 top: `${cardLayouts[card.id]?.y ?? boardSize / 2}px`,
@@ -579,7 +599,20 @@ onBeforeUnmount(() => {
             class="quiz-match-card absolute z-10 flex min-h-14 items-center justify-center rounded-md border px-3 py-2 text-center text-sm font-semibold leading-tight shadow-sm transition-[background-color,border-color,box-shadow,filter,transform] duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-default sm:min-h-16 sm:px-3.5 sm:py-2.5"
             @click="emit('choose', card)"
         >
-            <span class="quiz-match-card__text w-full min-w-0">{{ card.word }}</span>
+            <Kbd
+                v-if="cardShortcuts[card.id] && cardShortcuts[card.id].letterRange == null"
+                class="absolute right-1.5 top-1.5 h-3 min-w-0 bg-transparent p-0 text-[10px] font-normal leading-none"
+                aria-hidden="true"
+                >{{ cardShortcuts[card.id].label }}</Kbd
+            >
+            <span class="quiz-match-card__text w-full min-w-0">
+                <span
+                    v-for="(part, index) in getMatchCardWordParts(card)"
+                    :key="index"
+                    :class="{ 'quiz-match-card__shortcut-letter': part.isShortcut }"
+                    >{{ part.text }}</span
+                >
+            </span>
         </button>
 
         <div
@@ -631,6 +664,16 @@ onBeforeUnmount(() => {
 .quiz-match-card__text {
     overflow-wrap: anywhere;
     word-break: normal;
+}
+
+.quiz-match-card__shortcut-letter {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+}
+
+.quiz-match-card.quiz-match-card--digit-shortcut {
+    padding-top: 1.25rem;
 }
 
 .quiz-match-card--idle:hover:not(:disabled) {
@@ -708,7 +751,9 @@ onBeforeUnmount(() => {
     }
 
     .quiz-match-card {
-        position: static !important;
+        position: relative !important;
+        left: auto !important;
+        top: auto !important;
         width: 100% !important;
         min-height: 4rem;
         padding: 0.625rem 0.5rem;
