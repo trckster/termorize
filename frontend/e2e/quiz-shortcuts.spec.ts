@@ -157,8 +157,10 @@ for (const locale of ['en', 'ru']) {
         await page.goto('/quiz')
         const board = page.getByRole('group')
         const apple = board.getByRole('button', { name: 'яблоко', exact: true })
-        await expect(apple.locator('kbd')).toHaveText('0 · Я/Z')
-        await expect(apple).toHaveAttribute('aria-keyshortcuts', '0 я z')
+        await expect(apple.locator('.quiz-match-card__shortcut-letter')).toHaveText('я')
+        await expect(apple.locator('.quiz-match-card__shortcut-letter')).toBeVisible()
+        await expect(apple.locator('kbd')).toHaveCount(0)
+        await expect(apple).toHaveAttribute('aria-keyshortcuts', 'я z')
         await expect(page.getByText(locale === 'ru' ? '0–9 / буквы' : '0–9 / letters')).toBeVisible()
         await page.screenshot({ path: testInfo.outputPath('matching-desktop.png') })
 
@@ -171,9 +173,9 @@ for (const locale of ['en', 'ru']) {
         await page.keyboard.press('Escape')
         await expect(apple).toHaveAttribute('aria-pressed', 'false')
         await page.keyboard.press('Numpad0')
-        await expect(apple).toHaveAttribute('aria-pressed', 'true')
+        await expect(board.locator('[aria-pressed="true"]')).toHaveCount(0)
         await page.keyboard.press('0')
-        await expect(apple).toHaveAttribute('aria-pressed', 'false')
+        await expect(board.locator('[aria-pressed="true"]')).toHaveCount(0)
 
         const keys = 'zauplhkfvs'
         const russianKeys = 'яфгздрламы'
@@ -190,21 +192,29 @@ for (const locale of ['en', 'ru']) {
     })
 }
 
-test('duplicate initials use stable digits and work without a mouse on a narrow screen', async ({ page }, testInfo) => {
-    const cards = matchCards.map((card, index) => ({ ...card, word: `apple ${index}` }))
+test('exhausted letters use stable digits and work without a mouse on a narrow screen', async ({ page }, testInfo) => {
+    const cards = matchCards.map((card) => ({ ...card, word: 'apple' }))
     const calls = await setup(page, { ...matchExercise, cards })
     await page.goto('/quiz')
     const board = page.getByRole('group')
-    await expect(board.locator('kbd')).toHaveText(Array.from('0123456789'))
+    const card = (index: number) => board.getByRole('button', { name: 'apple', exact: true }).nth(index)
+    await expect(board.locator('kbd')).toHaveText(Array.from('012345'))
+    await expect(board.locator('.quiz-match-card__shortcut-letter')).toHaveText(Array.from('aple'))
     await page.keyboard.press('a')
-    await expect(board.locator('[aria-pressed="true"]')).toHaveCount(0)
+    await expect(card(0)).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Escape')
 
+    await page.keyboard.press('Numpad0')
+    await expect(card(4)).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Escape')
     await page.keyboard.press('0')
     await page.keyboard.press('1')
-    await expect(board.getByRole('button', { name: 'apple 0', exact: true })).toBeDisabled()
-    await expect(board.locator('kbd')).toHaveText(Array.from('0123456789'))
+    await expect(card(4)).toBeDisabled()
+    await expect(board.locator('kbd')).toHaveText(Array.from('012345'))
+    await expect(board.locator('.quiz-match-card__shortcut-letter')).toHaveText(Array.from('aple'))
     await page.setViewportSize({ width: 390, height: 844 })
-    await expect(board.getByRole('button', { name: 'apple 9', exact: true })).toBeVisible()
+    await expect(card(9)).toBeVisible()
+    await expect(card(9).locator('kbd')).toBeVisible()
     await expect
         .poll(() =>
             board.getByRole('button').evaluateAll((buttons) =>
@@ -217,10 +227,87 @@ test('duplicate initials use stable digits and work without a mouse on a narrow 
         .toBe(true)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.screenshot({ path: testInfo.outputPath('matching-mobile.png') })
-    await page.keyboard.type('23456789')
+    await page.keyboard.type('aple2345')
     await expect.poll(() => calls.matches.length).toBe(1)
     expect(calls.matches[0]).toHaveLength(5)
 })
+
+test('short words keep their initials and later letters work in both layouts', async ({ page }, testInfo) => {
+    const words = ['кот', 'cat', 'крокодил', 'crocodile', 'яблоко', 'apple', 'абрикос', 'apricot', 'море', 'sea']
+    const cards = matchCards.map((card, index) => ({ ...card, word: words[index]! }))
+    await setup(page, { ...matchExercise, cards })
+    await page.goto('/quiz')
+    const board = page.getByRole('group')
+    const cat = board.getByRole('button', { name: 'cat', exact: true })
+    const crocodile = board.getByRole('button', { name: 'crocodile', exact: true })
+    const apricot = board.getByRole('button', { name: 'apricot', exact: true })
+    await expect(cat.locator('.quiz-match-card__shortcut-letter')).toHaveText('c')
+    await expect(crocodile.locator('.quiz-match-card__shortcut-letter')).toHaveText('o')
+    await expect(apricot.locator('.quiz-match-card__shortcut-letter')).toHaveText('p')
+    await expect(board.locator('kbd')).toHaveCount(0)
+    await page.keyboard.press('c')
+    await expect(cat).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Escape')
+    await page.locator('main').dispatchEvent('keydown', { key: 'с', code: 'KeyC' })
+    await expect(cat).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('o')
+    await expect(crocodile).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Escape')
+    await page.locator('main').dispatchEvent('keydown', { key: 'щ', code: 'KeyO' })
+    await expect(crocodile).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('p')
+    await expect(apricot).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Escape')
+    await page.locator('main').dispatchEvent('keydown', { key: 'з', code: 'KeyP' })
+    await expect(apricot).toHaveAttribute('aria-pressed', 'true')
+    await page.screenshot({
+        path: testInfo.outputPath('matching-assigned-letters-desktop.png'),
+        animations: 'disabled',
+    })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(apricot.locator('.quiz-match-card__shortcut-letter')).toBeVisible()
+    await expect(crocodile).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('matching-assigned-letters-mobile.png'), animations: 'disabled' })
+})
+
+for (const activation of ['Shift+Enter', 'Space', 'click']) {
+    test(`audio controls keep focus when first playback starts with ${activation}`, async ({ page }) => {
+        const calls = await setup(page, audioExercise)
+        let finishRequest!: () => void
+        const pending = new Promise<void>((resolve) => (finishRequest = resolve))
+        await page.route('**/pronunciation', async (route) => {
+            calls.audio++
+            await pending
+            return route.fulfill({ contentType: 'audio/mpeg', body: 'test audio' })
+        })
+        await page.goto('/quiz')
+        const input = page.getByRole('textbox')
+        const audio = page.locator('button[aria-keyshortcuts="Shift+Enter"]')
+        await input.fill('una foresta')
+        await audio.focus()
+        if (activation === 'click') {
+            await audio.click()
+        } else {
+            await page.keyboard.press(activation)
+        }
+        try {
+            await expect(audio).toBeDisabled()
+            await expect(input).toBeFocused()
+        } finally {
+            finishRequest()
+        }
+        await expect(audio).toHaveAttribute('aria-pressed', 'true')
+        await page.keyboard.press('Shift+Enter')
+        await expect(audio).toHaveAttribute('aria-pressed', 'false')
+        await page.keyboard.press('Shift+Enter')
+        await expect(audio).toHaveAttribute('aria-pressed', 'true')
+        await expect(input).toHaveValue('una foresta')
+        expect(calls.audio).toBe(1)
+        expect(calls.answers).toEqual([])
+    })
+}
 
 test('audio shortcut ignores loading and can retry a failed audio request', async ({ page }) => {
     const calls = await setup(page, audioExercise)

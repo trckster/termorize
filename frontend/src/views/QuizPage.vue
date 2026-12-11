@@ -792,6 +792,12 @@ function getChoiceIndexFromKeyboardEvent(event: KeyboardEvent): number | null {
     return null
 }
 
+function focusAnswerFromAudioButton() {
+    if (document.activeElement === audioButtonRef.value?.$el) {
+        answerInputRef.value?.focus({ preventScroll: true })
+    }
+}
+
 function handleKeydown(event: KeyboardEvent) {
     if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
         return
@@ -800,6 +806,7 @@ function handleKeydown(event: KeyboardEvent) {
     if (state.value === 'question' && isAudioQuestion.value && event.shiftKey && event.key === 'Enter') {
         event.preventDefault()
         if (!event.repeat && !isAnswerDisabled.value) {
+            focusAnswerFromAudioButton()
             void audioButtonRef.value?.togglePlayback()
         }
         return
@@ -1234,6 +1241,7 @@ onBeforeUnmount(() => {
                                     :loading-label="t.quizAudioLoading"
                                     :error-label="t.quizAudioError"
                                     :shortcut="AUDIO_SHORTCUT"
+                                    @click.capture="focusAnswerFromAudioButton"
                                 />
                                 <div
                                     v-else

@@ -511,7 +511,7 @@ const en = {
     quizTypeReversedHint: 'Translate to source language',
     quizTypeMatchPairsHint: 'Match each word with its pair',
     quizMatchKeyboardHint:
-        'Press the keys on two cards to connect them. Digits always work; letters work in English or Russian layout.',
+        'Press the underlined letters or the digits on two cards to connect them. Letters work in English or Russian layout.',
     quizTypeAudioHint: 'Listen and translate',
     quizAudioListen: 'Play audio',
     quizAudioPause: 'Pause audio',
@@ -1074,7 +1074,7 @@ const ru: typeof en = {
     quizTypeReversedHint: 'Переведите на исходный язык',
     quizTypeMatchPairsHint: 'Соедините каждое слово с парой',
     quizMatchKeyboardHint:
-        'Нажмите клавиши двух карточек, чтобы соединить слова. Цифры работают всегда, буквы — в русской и английской раскладке.',
+        'Нажмите подчёркнутые буквы или цифры двух карточек, чтобы соединить слова. Буквы работают в русской и английской раскладке.',
     quizTypeAudioHint: 'Прослушайте и переведите',
     quizAudioListen: 'Воспроизвести аудио',
     quizAudioPause: 'Приостановить аудио',
