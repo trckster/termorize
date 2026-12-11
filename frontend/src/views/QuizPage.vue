@@ -23,8 +23,10 @@ import { useI18n } from '@/composables/useI18n'
 import { useAuthStore } from '@/stores/auth.ts'
 import { useSettingsStore } from '@/stores/settings.ts'
 import { formatNumber } from '@/lib/utils.ts'
+import { createMatchCardShortcuts, getMatchCardIdForShortcut } from '@/lib/matchShortcuts.ts'
 
 const NORMAL_QUIZ_SIZE = 10
+const AUDIO_SHORTCUT = 'Shift+Enter'
 const FEEDBACK_ADVANCE_DELAY_MS = 1800
 const MATCH_FEEDBACK_ADVANCE_DELAY_MS = FEEDBACK_ADVANCE_DELAY_MS * 2
 type QuizState = 'loading' | 'question' | 'feedback' | 'results'
@@ -74,6 +76,7 @@ const matchPairAttempts = ref<MatchPairAttempt[]>([])
 const matchVocabularyStates = ref<Record<string, MatchVocabularyState>>({})
 const matchCardWrongAttempts = ref<Record<string, number>>({})
 const answerInputRef = ref<HTMLInputElement | null>(null)
+const audioButtonRef = ref<InstanceType<typeof PronunciationButton> | null>(null)
 const quizRootRef = ref<HTMLElement | null>(null)
 
 const collectionId = computed(() => (typeof route.params.collectionId === 'string' ? route.params.collectionId : null))
@@ -147,15 +150,27 @@ const questionNumber = computed(() =>
           )
 )
 const quizProgress = computed(() => (quizSize.value > 0 ? (questionNumber.value / quizSize.value) * 100 : 0))
+const matchCardShortcuts = computed(() => createMatchCardShortcuts(currentExercise.value?.cards ?? []))
 const quizShortcuts = computed(() => {
     if (state.value === 'question') {
         if (isMatchQuestion.value) {
-            return []
+            return [
+                { label: t.value.quizShortcutMatch, keys: t.value.quizShortcutMatchKeys },
+                { label: t.value.quizShortcutDeselect, keys: 'Esc' },
+            ]
         }
 
         if (isCharacterQuestion.value) {
             return [
                 { label: t.value.quizShortcutBuild, keys: t.value.quizShortcutKeyboard },
+                { label: t.value.quizShortcutSkip, keys: 'Esc' },
+            ]
+        }
+
+        if (isAudioQuestion.value && audioIgnoreState.value === 'idle' && currentExercise.value?.audio_word_id) {
+            return [
+                { label: t.value.quizShortcutAudio, keys: AUDIO_SHORTCUT },
+                { label: t.value.quizShortcutSubmit, keys: 'Enter' },
                 { label: t.value.quizShortcutSkip, keys: 'Esc' },
             ]
         }
@@ -778,10 +793,49 @@ function getChoiceIndexFromKeyboardEvent(event: KeyboardEvent): number | null {
 }
 
 function handleKeydown(event: KeyboardEvent) {
-    if (event.altKey || event.ctrlKey || event.metaKey) {
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
         return
     }
+
+    if (state.value === 'question' && isAudioQuestion.value && event.shiftKey && event.key === 'Enter') {
+        event.preventDefault()
+        if (!event.repeat && !isAnswerDisabled.value) {
+            void audioButtonRef.value?.togglePlayback()
+        }
+        return
+    }
+
     if (state.value === 'question' && isAudioQuestion.value && audioIgnoreState.value !== 'idle') {
+        return
+    }
+
+    if (state.value === 'question' && isMatchQuestion.value) {
+        if (event.key === 'Escape') {
+            event.preventDefault()
+            clearMatchResolve()
+            selectedMatchCardIds.value = []
+            return
+        }
+
+        const cardId = getMatchCardIdForShortcut(event, matchCardShortcuts.value)
+        if (!cardId) return
+        event.preventDefault()
+        if (event.repeat || isSubmitting.value) return
+
+        const card = getMatchCardById(cardId)
+        if (!card || isMatchCardResolved(card)) return
+
+        // Finish the previous pair before accepting the next one when typing quickly.
+        if (matchResolveTimeoutId.value != null && !selectedMatchCardIds.value.includes(card.id)) {
+            const [firstId, secondId] = selectedMatchCardIds.value
+            const first = firstId ? getMatchCardById(firstId) : null
+            const second = secondId ? getMatchCardById(secondId) : null
+            clearMatchResolve()
+            if (first && second) resolveMatchSelection(first, second)
+        }
+
+        chooseMatchCard(card)
+        quizRootRef.value?.focus({ preventScroll: true })
         return
     }
 
@@ -1132,12 +1186,14 @@ onBeforeUnmount(() => {
                                 <span class="text-base">{{ getFlag(getMatchSideLanguage('translation')) }}</span>
                             </div>
 
-                            <p class="text-center text-sm text-muted-foreground">
-                                {{ questionHint }}
-                            </p>
+                            <div class="space-y-2 text-center text-sm text-muted-foreground">
+                                <p>{{ questionHint }}</p>
+                                <p class="hidden md:block">{{ t.quizMatchKeyboardHint }}</p>
+                            </div>
 
                             <MatchPairsBoard
                                 :cards="currentExercise?.cards ?? []"
+                                :card-shortcuts="matchCardShortcuts"
                                 :selected-card-ids="selectedMatchCardIds"
                                 :vocabulary-states="matchVocabularyStates"
                                 :card-wrong-attempts="matchCardWrongAttempts"
@@ -1169,6 +1225,7 @@ onBeforeUnmount(() => {
                             <div v-if="isAudioQuestion" class="flex flex-col items-center gap-3 text-center">
                                 <PronunciationButton
                                     v-if="audioIgnoreState === 'idle'"
+                                    ref="audioButtonRef"
                                     :word-id="currentExercise?.audio_word_id"
                                     word=""
                                     prominent
@@ -1176,6 +1233,7 @@ onBeforeUnmount(() => {
                                     :pause-label="t.quizAudioPause"
                                     :loading-label="t.quizAudioLoading"
                                     :error-label="t.quizAudioError"
+                                    :shortcut="AUDIO_SHORTCUT"
                                 />
                                 <div
                                     v-else

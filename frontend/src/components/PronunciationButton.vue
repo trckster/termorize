@@ -14,7 +14,8 @@
         :disabled="!wordId || status === 'loading'"
         :aria-label="buttonLabel"
         :aria-pressed="status === 'playing'"
-        :title="status === 'error' ? errorLabel : buttonLabel"
+        :aria-keyshortcuts="shortcut"
+        :title="buttonTitle"
         @click="togglePlayback"
     >
         <LoaderCircle
@@ -41,6 +42,7 @@
             aria-hidden="true"
         />
         <span v-if="prominent">{{ visibleLabel }}</span>
+        <Kbd v-if="prominent && shortcut" class="hidden md:inline-flex" aria-hidden="true">{{ shortcut }}</Kbd>
         <span class="sr-only" aria-live="polite">{{ liveStatus }}</span>
     </button>
 </template>
@@ -54,6 +56,7 @@ let deactivateCurrentPronunciation: (() => void) | null = null
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { CircleAlert, LoaderCircle, Pause, Volume2 } from '@lucide/vue'
 import { pronunciationApi } from '@/api/pronunciation.ts'
+import { Kbd } from '@/components/ui/kbd'
 
 type PlaybackStatus = 'idle' | 'loading' | 'playing' | 'error'
 
@@ -65,6 +68,7 @@ const props = defineProps<{
     loadingLabel: string
     errorLabel: string
     prominent?: boolean
+    shortcut?: string
 }>()
 
 const status = ref<PlaybackStatus>('idle')
@@ -74,6 +78,10 @@ let requestSequence = 0
 
 const formatLabel = (template: string) => template.replace('{word}', props.word)
 const buttonLabel = computed(() => formatLabel(status.value === 'playing' ? props.pauseLabel : props.listenLabel))
+const buttonTitle = computed(() => {
+    const label = formatLabel(status.value === 'error' ? props.errorLabel : buttonLabel.value)
+    return props.shortcut ? `${label} (${props.shortcut})` : label
+})
 const visibleLabel = computed(() => (status.value === 'loading' ? formatLabel(props.loadingLabel) : buttonLabel.value))
 const liveStatus = computed(() => {
     if (status.value === 'loading') return formatLabel(props.loadingLabel)
@@ -218,6 +226,8 @@ const togglePlayback = async () => {
         }
     }
 }
+
+defineExpose({ togglePlayback })
 
 watch(
     () => props.wordId,

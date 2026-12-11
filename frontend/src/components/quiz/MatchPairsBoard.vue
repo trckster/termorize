@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ComponentPublicInstance } from 'vue'
 import type { ExerciseMatchCard, MatchPairResult } from '@/api/exercises.ts'
+import type { MatchCardShortcut } from '@/lib/matchShortcuts.ts'
+import { Kbd } from '@/components/ui/kbd'
 
 type MatchCardVisualState = 'idle' | 'selected' | 'green' | 'yellow' | 'red'
 type MatchVocabularyState = {
@@ -48,6 +50,7 @@ const PLACEMENT_ATTEMPTS = 6000
 
 const props = defineProps<{
     cards: ExerciseMatchCard[]
+    cardShortcuts: Record<string, MatchCardShortcut>
     selectedCardIds: string[]
     vocabularyStates: Record<string, MatchVocabularyState>
     cardWrongAttempts: Record<string, number>
@@ -233,7 +236,8 @@ function estimateCardHeight(card: ExerciseMatchCard, width: number): number {
     const averageCharacterWidth = 8
     const charactersPerLine = clamp(Math.floor(contentWidth / averageCharacterWidth), 6, 18)
     const lines = clamp(Math.ceil(card.word.length / charactersPerLine), 1, 5)
-    return Math.max(64, 34 + lines * 19)
+    const shortcutHeight = props.cardShortcuts[card.id] ? 24 : 0
+    return Math.max(64, 34 + lines * 19 + shortcutHeight)
 }
 
 function isInsideCircle(x: number, y: number, width: number, height: number, size: number): boolean {
@@ -569,6 +573,9 @@ onBeforeUnmount(() => {
             :ref="(element) => setCardRef(card.id, element)"
             type="button"
             :disabled="disabled || isMatchCardResolved(card)"
+            :aria-pressed="selectedCardIds.includes(card.id)"
+            :aria-keyshortcuts="cardShortcuts[card.id]?.keys.join(' ')"
+            :title="cardShortcuts[card.id] ? `${card.word} (${cardShortcuts[card.id].label})` : card.word"
             :class="getMatchCardClass(card)"
             :style="{
                 left: `${cardLayouts[card.id]?.x ?? boardSize / 2}px`,
@@ -576,9 +583,12 @@ onBeforeUnmount(() => {
                 width: `${cardLayouts[card.id]?.width ?? fallbackCardWidth}px`,
                 transform: `translate(-50%, -50%) rotate(${cardLayouts[card.id]?.rotation ?? 0}deg)`,
             }"
-            class="quiz-match-card absolute z-10 flex min-h-14 items-center justify-center rounded-md border px-3 py-2 text-center text-sm font-semibold leading-tight shadow-sm transition-[background-color,border-color,box-shadow,filter,transform] duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-default sm:min-h-16 sm:px-3.5 sm:py-2.5"
+            class="quiz-match-card absolute z-10 flex min-h-14 flex-col items-center justify-center gap-1 rounded-md border px-3 py-2 text-center text-sm font-semibold leading-tight shadow-sm transition-[background-color,border-color,box-shadow,filter,transform] duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-default sm:min-h-16 sm:px-3.5 sm:py-2.5"
             @click="emit('choose', card)"
         >
+            <Kbd v-if="cardShortcuts[card.id]" class="hidden md:inline-flex" aria-hidden="true">{{
+                cardShortcuts[card.id].label
+            }}</Kbd>
             <span class="quiz-match-card__text w-full min-w-0">{{ card.word }}</span>
         </button>
 
