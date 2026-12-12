@@ -84,6 +84,7 @@ const (
 	characterExerciseWeight   = 30
 	audioExerciseWeight       = 30
 	descriptionExerciseWeight = 30
+	gapExerciseWeight         = 30
 	matchPairsExerciseWeight  = 10
 
 	knownVocabularyRepetitionMinimumDailyCount = 3
@@ -96,6 +97,7 @@ const ChoiceExerciseVocabularyCount = choiceExerciseVocabularyCount
 const MatchPairsVocabularyCount = matchPairsVocabularyCount
 
 type PendingExercise struct {
+	VocabularyID                uuid.UUID          `gorm:"column:vocabulary_id"`
 	ExerciseID                  uuid.UUID          `gorm:"column:exercise_id"`
 	ExerciseType                enums.ExerciseType `gorm:"column:exercise_type"`
 	IsKnownVocabularyRepetition bool               `gorm:"column:is_known_vocabulary_repetition"`
@@ -136,6 +138,7 @@ type PendingExerciseReminder struct {
 }
 
 type TelegramMessageExercise struct {
+	GapState            *models.GapState
 	ExerciseID          uuid.UUID            `gorm:"column:exercise_id"`
 	ExerciseType        enums.ExerciseType   `gorm:"column:exercise_type"`
 	Status              enums.ExerciseStatus `gorm:"column:status"`
@@ -270,7 +273,14 @@ type characterStateJSON struct {
 	Chosen []int `json:"chosen"`
 }
 
+type GapFeedback struct {
+	Sentence          string         `json:"sentence"`
+	Language          enums.Language `json:"language"`
+	AnswerTranslation string         `json:"answer_translation"`
+}
+
 type VerifyAnswerResult struct {
+	GapFeedback         *GapFeedback
 	DescriptionFeedback *DescriptionFeedback
 	Result              string
 	CorrectAnswer       string

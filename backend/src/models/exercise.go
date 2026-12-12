@@ -18,6 +18,7 @@ type Exercise struct {
 	TelegramMessageID           *int64               `json:"-"`
 	MatchState                  *string              `json:"-" gorm:"column:match_state"`
 	CharacterState              *string              `json:"-" gorm:"column:character_state"`
+	GapState                    *GapState            `json:"-" gorm:"serializer:json"`
 	PracticeCollectionID        *uuid.UUID           `json:"-" gorm:"column:practice_collection_id"`
 	PracticeCollectionTitle     *string              `json:"-" gorm:"column:practice_collection_title"`
 	IsKnownVocabularyRepetition bool                 `json:"-" gorm:"column:is_known_vocabulary_repetition"`

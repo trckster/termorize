@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"errors"
+	"strconv"
 	"termorize/src/enums"
 	"termorize/src/services"
 
@@ -69,6 +70,18 @@ func handleExerciseCallback(callback *callbackQuery, payload []string) error {
 	}
 
 	exerciseID, selectedVocabularyID, hasAnswer := parseExerciseAnswerPayload(payload)
+	gapIndex := -1
+	if len(payload) == 3 && payload[0] == exerciseActionGap {
+		id, err := parseCallbackUUID(payload[1])
+		if err != nil {
+			return nil
+		}
+		index, err := strconv.Atoi(payload[2])
+		if err != nil || index < 0 || index >= services.ChoiceExerciseVocabularyCount {
+			return nil
+		}
+		exerciseID, gapIndex, hasAnswer = id, index, true
+	}
 	if !hasAnswer {
 		var ok bool
 		exerciseID, ok = parseExerciseIDKPayload(payload)
@@ -89,6 +102,13 @@ func handleExerciseCallback(callback *callbackQuery, payload []string) error {
 	}
 
 	if exercise == nil || exercise.ExerciseID != exerciseID {
+		return nil
+	}
+	if gapIndex >= 0 {
+		if exercise.ExerciseType != enums.ExerciseTypeGapChoice || exercise.GapState == nil || gapIndex >= len(exercise.GapState.Options) {
+			return nil
+		}
+	} else if hasAnswer && exercise.ExerciseType.IsGap() {
 		return nil
 	}
 	if exercise.Deleted {
@@ -116,7 +136,7 @@ func handleExerciseCallback(callback *callbackQuery, payload []string) error {
 		return sendDeletedVocabularyMessage(callback.Message.Chat.ID, callback.Message.MessageID, callback.From.ID, t.ExerciseVocabularyDeleted)
 	}
 
-	if !hasAnswer && exercise.ExerciseType != enums.ExerciseTypeBasicDirect && exercise.ExerciseType != enums.ExerciseTypeBasicReversed &&
+	if !hasAnswer && exercise.ExerciseType != enums.ExerciseTypeGapTyped && exercise.ExerciseType != enums.ExerciseTypeBasicDirect && exercise.ExerciseType != enums.ExerciseTypeBasicReversed &&
 		exercise.ExerciseType != enums.ExerciseTypeAudioDirect && exercise.ExerciseType != enums.ExerciseTypeAudioReversed &&
 		exercise.ExerciseType != enums.ExerciseTypeDescriptionDirect && exercise.ExerciseType != enums.ExerciseTypeDescriptionReversed &&
 		exercise.ExerciseType != enums.ExerciseTypeCharactersDirect && exercise.ExerciseType != enums.ExerciseTypeCharactersReversed {
@@ -124,7 +144,12 @@ func handleExerciseCallback(callback *callbackQuery, payload []string) error {
 	}
 
 	if hasAnswer {
-		result, err := services.VerifyExerciseChoice(exerciseID, exercise.UserID, selectedVocabularyID)
+		var result *services.VerifyAnswerResult
+		if gapIndex >= 0 {
+			result, err = services.VerifyExerciseAnswer(exerciseID, exercise.UserID, exercise.GapState.Options[gapIndex])
+		} else {
+			result, err = services.VerifyExerciseChoice(exerciseID, exercise.UserID, selectedVocabularyID)
+		}
 		if err != nil {
 			if errors.Is(err, services.ErrExerciseNotInProgress) {
 				return nil

@@ -346,7 +346,7 @@ func replacePendingExerciseVocabulary(tx *gorm.DB, exercise models.Exercise) (bo
 		}
 		if err := tx.Model(&exercise).Updates(map[string]any{
 			"type": exerciseType, "description": "", "description_translation": "",
-			"match_state": nil, "character_state": nil,
+			"match_state": nil, "character_state": nil, "gap_state": nil,
 		}).Error; err != nil {
 			return false, err
 		}

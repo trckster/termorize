@@ -87,3 +87,43 @@ func TestDescriptionRequestsUseSelectedModelAndSupportedSampling(t *testing.T) {
 		})
 	}
 }
+
+func TestGapRequestsUseTranslationContextAndRequireExplicitValidation(t *testing.T) {
+	setupClientTestConfig(t)
+	target := GapTarget{Answer: "break the ice", Language: "English", Translation: "rompere il ghiaccio", TranslationLanguage: "Italian", Idiom: true}
+	calls := 0
+	c := &client{apiKey: "test", model: "openai/gpt-6-sol", http: &http.Client{Transport: descriptionRoundTripper(func(r *http.Request) (*http.Response, error) {
+		var request chatRequest
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+		require.Equal(t, "openai/gpt-6-sol", request.Model)
+		require.Nil(t, request.Temperature)
+		require.Equal(t, "json_object", request.ResponseFormat.Type)
+		require.Len(t, request.Messages, 2)
+		require.Equal(t, "system", request.Messages[0].Role)
+		require.Equal(t, "user", request.Messages[1].Role)
+		var input GapTarget
+		require.NoError(t, json.Unmarshal([]byte(request.Messages[1].Content), &input))
+		require.Equal(t, target, input)
+		content := `{"sentence":"To ___, Alex told a joke.","distractors":["cut corners","bite the bullet","hit the sack"]}`
+		if calls > 0 {
+			require.Contains(t, request.Messages[1].Content, "hit the sack")
+			require.Contains(t, request.Messages[1].Content, "Alex told a joke")
+			content = `{"valid":true}`
+			if calls == 2 {
+				content = `{}`
+			}
+		}
+		calls++
+		payload, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": content}}}})
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(payload))}, nil
+	})}}
+	gap, err := c.GenerateGap(target)
+	require.NoError(t, err)
+	require.Len(t, gap.Distractors, 3)
+	valid, err := c.ValidateGap(target, *gap)
+	require.NoError(t, err)
+	require.True(t, valid)
+	valid, err = c.ValidateGap(target, *gap)
+	require.Error(t, err)
+	require.False(t, valid)
+}

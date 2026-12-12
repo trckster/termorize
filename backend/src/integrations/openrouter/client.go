@@ -34,6 +34,8 @@ type GeneratedDescription struct {
 }
 
 type Client interface {
+	GenerateGap(target GapTarget) (*GeneratedGap, error)
+	ValidateGap(target GapTarget, gap GeneratedGap) (bool, error)
 	TranslateIdiom(ctx context.Context, idiom, sourceLanguage, targetLanguage string) (string, error)
 	GenerateCollection(prompt string, allowedLanguages []string) (*GeneratedCollection, error)
 	GenerateDescription(word, wordLanguage, translation, translationLanguage, descriptionLanguage string) (*GeneratedDescription, error)

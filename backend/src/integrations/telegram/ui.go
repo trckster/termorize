@@ -45,6 +45,7 @@ const (
 	menuActionSetSystemLang        = "set_system_lang"
 	menuActionSetLearningLang      = "set_learning_lang"
 
+	exerciseActionGap                       = "gap"
 	exerciseActionAnswer                    = "answer"
 	exerciseActionIDK                       = "idk"
 	exerciseActionMatchTap                  = "mt"
@@ -265,6 +266,15 @@ func buildSystemLanguageSelectionKeyboard(t BotTexts) [][]inlineKeyboardButton {
 
 func buildLearningLanguageSelectionKeyboard(current enums.Language, t BotTexts) [][]inlineKeyboardButton {
 	return buildLanguageSelectionKeyboardForAction(current, "", menuActionSetLearningLang, menuActionSettings, t)
+}
+
+func buildGapKeyboard(exerciseID uuid.UUID, options []string) [][]inlineKeyboardButton {
+	prefix := callbackTypeExercise + ":" + exerciseActionGap + ":" + compactCallbackUUID(exerciseID) + ":"
+	buttons := make([]inlineKeyboardButton, len(options))
+	for i, label := range options {
+		buttons[i] = inlineKeyboardButton{Text: label, CallbackData: prefix + strconv.Itoa(i)}
+	}
+	return groupExerciseButtons(buttons, exerciseButtonsPerRow(options))
 }
 
 func buildExerciseKeyboard(exerciseID uuid.UUID, options []services.ExerciseOption) [][]inlineKeyboardButton {

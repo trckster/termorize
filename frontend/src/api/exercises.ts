@@ -98,6 +98,8 @@ export type RandomExercise = {
         | 'audio/reversed'
         | 'description/direct'
         | 'description/reversed'
+        | 'gap/choice'
+        | 'gap/typed'
         | 'match/pairs'
     question_word: string
     language: string
@@ -110,6 +112,11 @@ export type RandomExercise = {
 }
 
 export type VerifyResult = {
+    gap_feedback?: {
+        sentence: string
+        language: string
+        answer_translation: string
+    } | null
     description_feedback?: {
         original: string
         translation: string
