@@ -2,8 +2,11 @@ package tests
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -11,6 +14,7 @@ import (
 	"termorize/src/enums"
 	"termorize/src/integrations/openrouter"
 	"termorize/src/models"
+	"termorize/src/runners"
 	"termorize/src/services"
 	"termorize/src/testkit"
 
@@ -53,19 +57,33 @@ type gapQuestion struct {
 	Options        []string           `json:"options"`
 }
 
-func TestGapQuizUsesSavedIdiomAndCachesAcrossMasteryModes(t *testing.T) {
+func TestGapQuizUsesNewSentencesAcrossMasteryModes(t *testing.T) {
 	testkit.Truncate(t)
 	user, vocabulary := gapLearner(t)
 	other := testkit.CreateUser(t)
 	fake := mockGap(t, idiomGap, "bite the bullet", "cut corners", "hit the sack")
+	sentences := []string{
+		idiomGap,
+		"The new teacher invited everyone to share a fun fact to ___.",
+		"At the awkward reunion, a familiar song helped ___.",
+		"On their first date, she asked about his dog to ___.",
+		"A quick team game helped the nervous campers ___.",
+	}
 	validations := 0
+	fake.GenerateGapFunc = func(target openrouter.GapTarget) (*openrouter.GeneratedGap, error) {
+		require.Less(t, validations, len(sentences))
+		assert.ElementsMatch(t, sentences[:validations], target.PreviousSentences)
+		return &openrouter.GeneratedGap{Sentence: sentences[validations], Distractors: []string{"bite the bullet", "cut corners", "hit the sack"}}, nil
+	}
 	fake.ValidateGapFunc = func(target openrouter.GapTarget, gap openrouter.GeneratedGap) (bool, error) {
-		validations++
+		assert.ElementsMatch(t, sentences[:validations], target.PreviousSentences)
+		target.PreviousSentences = nil
 		assert.Equal(t, openrouter.GapTarget{Answer: "break the ice", Language: "English", Translation: "rompere il ghiaccio", TranslationLanguage: "Italian", Idiom: true}, target)
-		assert.Equal(t, idiomGap, gap.Sentence)
+		assert.Equal(t, sentences[validations], gap.Sentence)
+		validations++
 		return true, nil
 	}
-	for _, tc := range []struct {
+	for i, tc := range []struct {
 		before                  int
 		mode                    enums.ExerciseType
 		answer, verdict, reason string
@@ -83,7 +101,7 @@ func TestGapQuizUsesSavedIdiomAndCachesAcrossMasteryModes(t *testing.T) {
 		var q gapQuestion
 		testkit.DecodeJSON(t, rec, &q)
 		require.Equal(t, tc.mode, q.Type)
-		assert.Equal(t, idiomGap, q.Sentence)
+		assert.Equal(t, sentences[i], q.Sentence)
 		assert.Equal(t, enums.LanguageEn, q.Language)
 		assert.Equal(t, q.Language, q.AnswerLanguage)
 		assert.NotContains(t, rec.Body.String(), "rompere")
@@ -114,7 +132,7 @@ func TestGapQuizUsesSavedIdiomAndCachesAcrossMasteryModes(t *testing.T) {
 		testkit.DecodeJSON(t, verified, &result)
 		assert.Equal(t, tc.verdict, result.Result)
 		assert.Equal(t, "break the ice", result.CorrectAnswer)
-		assert.Equal(t, services.GapFeedback{Sentence: strings.Replace(idiomGap, "___", "break the ice", 1), Language: enums.LanguageIt, AnswerTranslation: "rompere il ghiaccio"}, result.Feedback)
+		assert.Equal(t, services.GapFeedback{Sentence: strings.Replace(sentences[i], "___", "break the ice", 1), Language: enums.LanguageIt, AnswerTranslation: "rompere il ghiaccio"}, result.Feedback)
 		assert.Equal(t, tc.delta, result.Delta)
 		assert.Equal(t, tc.before+tc.delta, result.Knowledge)
 		testkit.RequireStatus(t, testkit.AuthedRequest(t, user, http.MethodPost, path, payload), http.StatusConflict)
@@ -133,10 +151,10 @@ func TestGapQuizUsesSavedIdiomAndCachesAcrossMasteryModes(t *testing.T) {
 		assert.Equal(t, &tc.delta, link.ProgressDelta)
 		assert.Equal(t, &result.Knowledge, link.KnowledgeAfter)
 	}
-	assert.Equal(t, 1, validations)
+	assert.Equal(t, len(sentences), validations)
 	var cached []models.WordGap
 	require.NoError(t, db.DB.Find(&cached).Error)
-	require.Len(t, cached, 1)
+	require.Len(t, cached, len(sentences))
 	assert.Equal(t, vocabulary.Translation.OriginalID, cached[0].WordID)
 	assert.Equal(t, vocabulary.Translation.TranslationID, cached[0].TranslationWordID)
 	assert.NotNil(t, exerciseReloadVocabulary(t, vocabulary.ID).MasteredAt)
@@ -235,20 +253,20 @@ func TestScheduledGapUnavailableKeepsSlotAndTarget(t *testing.T) {
 
 func TestGapUsesLearningLanguageOnEitherSideOfSavedPair(t *testing.T) {
 	examples := []struct {
-		language              enums.Language
-		word, sentence, typed string
-		alternatives          []string
+		language                    enums.Language
+		word, sentence, next, typed string
+		alternatives                []string
 	}{
-		{"en", "key", "I turned the ___ in the lock.", "KEY", []string{"coin", "card", "handle"}},
-		{"ru", "ключ", "Я вставил ___ в замок и открыл дверь.", "КЛЮЧ", []string{"шнур", "крючок", "карандаш"}},
-		{"it", "la chiave", "Ho girato ___ nella serratura.", "LA CHIAVE", []string{"la moneta", "la penna", "la maniglia"}},
-		{"de", "den Schlüssel", "Ich drehte ___ im Schloss.", "DEN SCHLÜSSEL", []string{"den Stift", "den Griff", "den Knopf"}},
-		{"es", "la llave", "Giré ___ en la cerradura.", "LA LLAVE", []string{"la moneda", "la tarjeta", "la manija"}},
-		{"fr", "la clé", "Je tourne ___ dans la serrure.", "LA CLE\u0301", []string{"la pièce", "la carte", "la poignée"}},
-		{"pl", "klucz", "Włożyłem ___ do zamka i otworzyłem drzwi.", "KLUCZ", []string{"długopis", "guzik", "pierścionek"}},
-		{"tr", "ışık", "Lambayı açınca odaya ___ yayıldı.", "IŞIK", []string{"ses", "koku", "duman"}},
-		{"pt", "a chave", "Girei ___ na fechadura.", "A CHAVE", []string{"a moeda", "a caneta", "a maçaneta"}},
-		{"uk", "ключ", "Я вставив ___ у замок і відчинив двері.", "КЛЮЧ", []string{"олівець", "гудзик", "гачок"}},
+		{"en", "key", "I turned the ___ in the lock.", "I need a spare ___ for the front door.", "KEY", []string{"coin", "card", "handle"}},
+		{"ru", "ключ", "Я вставил ___ в замок и открыл дверь.", "У соседей есть запасной ___ от моей квартиры.", "КЛЮЧ", []string{"шнур", "крючок", "карандаш"}},
+		{"it", "la chiave", "Ho girato ___ nella serratura.", "Per entrare mi serve ___ di casa.", "LA CHIAVE", []string{"la moneta", "la penna", "la maniglia"}},
+		{"de", "den Schlüssel", "Ich drehte ___ im Schloss.", "Die Rezeption gab mir ___ für mein Zimmer.", "DEN SCHLÜSSEL", []string{"den Stift", "den Griff", "den Knopf"}},
+		{"es", "la llave", "Giré ___ en la cerradura.", "Para entrar necesito ___ de casa.", "LA LLAVE", []string{"la moneda", "la tarjeta", "la manija"}},
+		{"fr", "la clé", "Je tourne ___ dans la serrure.", "Le gardien me donne ___ de ma chambre.", "LA CLE\u0301", []string{"la pièce", "la carte", "la poignée"}},
+		{"pl", "klucz", "Włożyłem ___ do zamka i otworzyłem drzwi.", "Zgubiłem zapasowy ___ do mieszkania.", "KLUCZ", []string{"długopis", "guzik", "pierścionek"}},
+		{"tr", "ışık", "Lambayı açınca odaya ___ yayıldı.", "Güneş doğunca içeri ___ girdi.", "IŞIK", []string{"ses", "koku", "duman"}},
+		{"pt", "a chave", "Girei ___ na fechadura.", "Preciso encontrar ___ de casa para entrar.", "A CHAVE", []string{"a moeda", "a caneta", "a maçaneta"}},
+		{"uk", "ключ", "Я вставив ___ у замок і відчинив двері.", "У сусідів є запасний ___ від моєї квартири.", "КЛЮЧ", []string{"олівець", "гудзик", "гачок"}},
 	}
 	require.Len(t, examples, len(enums.AllLanguages()))
 	for _, tc := range examples {
@@ -265,8 +283,9 @@ func TestGapUsesLearningLanguageOnEitherSideOfSavedPair(t *testing.T) {
 			} else {
 				v = exerciseSeedVocabulary(t, user.ID, meaning, tc.word, enums.LanguageEn, tc.language)
 			}
+			expected := tc.sentence
 			testkit.MockGoogleTranslate(t, &testkit.FakeGoogleTranslate{DetectFunc: func(text string) (string, error) {
-				assert.Equal(t, strings.Replace(tc.sentence, "___", tc.word, 1), text)
+				assert.Equal(t, strings.Replace(expected, "___", tc.word, 1), text)
 				return string(tc.language), nil
 			}})
 			mockGap(t, tc.sentence, tc.alternatives...)
@@ -276,8 +295,11 @@ func TestGapUsesLearningLanguageOnEitherSideOfSavedPair(t *testing.T) {
 			assert.Equal(t, tc.sentence, choice.QuestionWord)
 			assert.ElementsMatch(t, append([]string{tc.word}, tc.alternatives...), choice.Options)
 			exerciseSetTranslationKnowledge(t, v.ID, 70)
+			expected = tc.next
+			mockGap(t, tc.next, tc.alternatives...)
 			typed, err := services.CreateRandomExerciseOfTypes(user.ID, enums.ExerciseTypeGapTyped)
 			require.NoError(t, err)
+			assert.Equal(t, tc.next, typed.QuestionWord)
 			assert.Empty(t, typed.Options)
 			assert.Equal(t, tc.language, typed.AnswerLanguage)
 			result, err := services.VerifyExerciseAnswer(typed.ExerciseID, user.ID, tc.typed)
@@ -383,4 +405,160 @@ func TestGapRechecksCollectionAfterGeneration(t *testing.T) {
 			assert.Zero(t, count)
 		})
 	}
+}
+
+func TestGapUsesUnseenSentenceAcrossWebCollectionAndTelegram(t *testing.T) {
+	testkit.Truncate(t)
+	user, v := gapLearner(t)
+	collection := collectionSeed(t, "Idioms", &user.ID, false, false)
+	collectionLink(t, collection.ID, v.TranslationID, 0)
+	mockGap(t, idiomGap, "bite the bullet", "cut corners", "hit the sack")
+	web, err := services.CreateRandomExerciseOfTypes(user.ID, enums.ExerciseTypeGapChoice)
+	require.NoError(t, err)
+	require.Equal(t, idiomGap, web.QuestionWord)
+	require.NoError(t, services.IgnoreUserExercise(web.ExerciseID, user.ID))
+
+	const second = "On the first day of class, we played a name game to ___."
+	mockGap(t, second, "bite the bullet", "cut corners", "hit the sack")
+	exerciseSetTranslationKnowledge(t, v.ID, 70)
+	practice, err := services.CreateCollectionPracticeExercise(user.ID, collection.ID, v.ID, false)
+	require.NoError(t, err)
+	require.Equal(t, enums.ExerciseTypeGapTyped, practice.Type)
+	require.Equal(t, second, practice.QuestionWord)
+
+	const third = "The host introduced the two shy guests to each other to ___."
+	mockGap(t, third, "bite the bullet", "cut corners", "hit the sack")
+	pending := exerciseSeedExercise(t, user.ID, enums.ExerciseTypeGapTyped, enums.ExerciseStatusPending, v.ID)
+	require.NoError(t, db.DB.Model(&pending).Update("scheduled_for", time.Now().UTC().Add(-time.Minute)).Error)
+	due, err := services.GetDuePendingExercises(time.Now().UTC())
+	require.NoError(t, err)
+	require.Len(t, due, 1)
+	state, err := services.PreparePendingGap(due[0])
+	require.NoError(t, err)
+	require.NotNil(t, state)
+	require.Equal(t, third, state.Sentence)
+	testkit.MockOpenRouter(t, nil)
+	retry, err := services.PreparePendingGap(due[0])
+	require.NoError(t, err)
+	require.Equal(t, state, retry)
+	_, err = services.CreateRandomExerciseOfTypes(user.ID, enums.ExerciseTypeGapTyped)
+	require.ErrorIs(t, err, services.ErrGapGenerationFailed)
+
+	other := testkit.CreateUser(t, testkit.WithSettings(models.UserSettings{MainLearningLanguage: enums.LanguageEn}))
+	collectionPracticeSeedVocabulary(t, other.ID, v.TranslationID, 0)
+	var sentences []string
+	for range 3 {
+		q, err := services.CreateRandomExerciseOfTypes(other.ID, enums.ExerciseTypeGapChoice)
+		require.NoError(t, err)
+		sentences = append(sentences, q.QuestionWord)
+	}
+	require.ElementsMatch(t, []string{idiomGap, second, third}, sentences)
+}
+
+func TestGapRejectsCosmeticRepeatsEvenOutsidePromptHistory(t *testing.T) {
+	testkit.Truncate(t)
+	user, v := gapLearner(t)
+	for i := range 12 {
+		state := &models.GapState{Language: enums.LanguageEn, Answer: "break the ice", Sentence: fmt.Sprintf("At event %d, the host told a joke to ___.", i)}
+		exercise := models.Exercise{
+			UserID: user.ID, Type: enums.ExerciseTypeGapChoice, Status: enums.ExerciseStatusCompleted, GapState: state,
+			CreatedAt: time.Unix(int64(i), 0).UTC(),
+		}
+		require.NoError(t, db.DB.Create(&exercise).Error)
+	}
+	fake := mockGap(t, "AT EVENT 0 the HOST  told a joke to ___!", "bite the bullet", "cut corners", "hit the sack")
+	generate := fake.GenerateGapFunc
+	calls := 0
+	fake.GenerateGapFunc = func(target openrouter.GapTarget) (*openrouter.GeneratedGap, error) {
+		calls++
+		if calls == 1 {
+			require.Len(t, target.PreviousSentences, 8)
+			assert.Contains(t, target.PreviousSentences[0], "event 11")
+		} else {
+			assert.Contains(t, target.PreviousSentences[0], "EVENT 0")
+		}
+		return generate(target)
+	}
+	fake.ValidateGapFunc = func(openrouter.GapTarget, openrouter.GeneratedGap) (bool, error) {
+		t.Fatal("duplicate sent for validation")
+		return false, nil
+	}
+	q, err := services.CreateRandomExerciseExcludingAudio(user.ID)
+	require.NoError(t, err)
+	require.False(t, q.Type.IsGap())
+	require.Equal(t, 2, calls)
+	assert.Nil(t, exerciseLink(t, q.ExerciseID, v.ID).Result)
+	var count int64
+	require.NoError(t, db.DB.Model(&models.WordGap{}).Count(&count).Error)
+	require.Zero(t, count)
+}
+
+func TestGapConcurrentRequestsShareVariantsWithoutRepeating(t *testing.T) {
+	testkit.Truncate(t)
+	user, v := gapLearner(t)
+	other := testkit.CreateUser(t, testkit.WithSettings(models.UserSettings{MainLearningLanguage: enums.LanguageEn}))
+	collectionPracticeSeedVocabulary(t, other.ID, v.TranslationID, 70)
+	var generated atomic.Int32
+	fake := mockGap(t, idiomGap, "bite the bullet", "cut corners", "hit the sack")
+	fake.GenerateGapFunc = func(openrouter.GapTarget) (*openrouter.GeneratedGap, error) {
+		sentence := fmt.Sprintf("At party %d, we played a game to ___.", generated.Add(1))
+		return &openrouter.GeneratedGap{Sentence: sentence, Distractors: []string{"bite the bullet", "cut corners", "hit the sack"}}, nil
+	}
+	const rounds = 5
+	var results [rounds * 2]*services.RandomExerciseResult
+	var errs [rounds * 2]error
+	var group sync.WaitGroup
+	for i := range results {
+		group.Go(func() {
+			if i%2 == 0 {
+				results[i], errs[i] = services.CreateRandomExerciseOfTypes(user.ID, enums.ExerciseTypeGapChoice)
+			} else {
+				results[i], errs[i] = services.CreateRandomExerciseOfTypes(other.ID, enums.ExerciseTypeGapTyped)
+			}
+		})
+	}
+	group.Wait()
+	seen := [2]map[string]bool{{}, {}}
+	for i, result := range results {
+		require.NoError(t, errs[i])
+		require.False(t, seen[i%2][result.QuestionWord])
+		seen[i%2][result.QuestionWord] = true
+	}
+	require.Equal(t, seen[0], seen[1])
+	require.EqualValues(t, rounds, generated.Load())
+}
+
+func TestGapTelegramSendRetryPreservesChoiceAndReservesItForWeb(t *testing.T) {
+	testkit.Truncate(t)
+	user, v := gapLearner(t)
+	pending := exerciseSeedExercise(t, user.ID, enums.ExerciseTypeGapChoice, enums.ExerciseStatusPending, v.ID)
+	require.NoError(t, db.DB.Model(&pending).Update("scheduled_for", time.Now().UTC().Add(-time.Minute)).Error)
+	tg := testkit.MockTelegramAPI(t)
+	tg.FailNext("sendMessage")
+	mockGap(t, idiomGap, "bite the bullet", "cut corners", "hit the sack")
+	runners.ProcessDueExercises()
+	first := exerciseReload(t, pending.ID)
+	require.Equal(t, enums.ExerciseStatusPending, first.Status)
+	require.NotNil(t, first.GapState)
+	require.Equal(t, idiomGap, first.GapState.Sentence)
+
+	fake := mockGap(t, idiomGap, "bite the bullet", "cut corners", "hit the sack")
+	calls := 0
+	fake.GenerateGapFunc = func(target openrouter.GapTarget) (*openrouter.GeneratedGap, error) {
+		calls++
+		sentence := idiomGap
+		if calls == 2 {
+			sentence = "The new tutor used a silly puppet to ___ with the children."
+		}
+		return &openrouter.GeneratedGap{Sentence: sentence, Distractors: []string{"bite the bullet", "cut corners", "hit the sack"}}, nil
+	}
+	web, err := services.CreateRandomExerciseOfTypes(user.ID, enums.ExerciseTypeGapChoice)
+	require.NoError(t, err)
+	require.NotEqual(t, idiomGap, web.QuestionWord)
+	testkit.MockOpenRouter(t, nil)
+	runners.ProcessDueExercises()
+	require.Equal(t, enums.ExerciseStatusInProgress, exerciseReload(t, pending.ID).Status)
+	sent := tg.RequestsFor("sendMessage")
+	require.Len(t, sent, 2)
+	require.JSONEq(t, string(sent[0].Body), string(sent[1].Body))
 }

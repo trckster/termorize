@@ -20,8 +20,9 @@ import (
 )
 
 const (
-	gapTypedKnowledge = 70
-	maxGapOptionRunes = 80
+	gapTypedKnowledge    = 70
+	maxGapOptionRunes    = 80
+	maxGapPromptExamples = 8
 )
 
 var (
@@ -71,55 +72,107 @@ func newGapState(gap *models.WordGap, word *models.Word, mode enums.ExerciseType
 	return state
 }
 
-func getOrCreateWordGap(word, translation *models.Word) (*models.WordGap, error) {
-	var gap models.WordGap
-	load := func(conn *gorm.DB) error {
-		err := conn.Where("word_id = ? AND translation_word_id = ?", word.ID, translation.ID).Take(&gap).Error
-		if err == nil && !validGapContent(word, &openrouter.GeneratedGap{Sentence: gap.Sentence, Distractors: gap.Distractors}) {
-			return ErrGapGenerationFailed
+func gapSentenceKey(sentence string, language enums.Language) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r) || r == '_' {
+			return r
 		}
-		return err
-	}
-	if err := load(db.DB); err == nil {
-		return &gap, nil
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, err
-	}
-	err := db.DB.Transaction(func(tx *gorm.DB) error {
-		key := "word-gap:" + word.ID.String() + ":" + translation.ID.String()
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", key).Error; err != nil {
-			return err
-		}
-		if err := load(tx); !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
-		generated, err := generateValidatedGap(word, translation, openrouter.NewClient())
-		if err != nil {
-			return err
-		}
-		gap = models.WordGap{
-			WordID: word.ID, TranslationWordID: translation.ID, Model: config.GetOpenRouterModel(),
-			Sentence: generated.Sentence, Distractors: generated.Distractors,
-		}
-		return tx.Create(&gap).Error
-	})
-	return &gap, err
+		return -1
+	}, normalizeGapAnswer(sentence, language))
 }
 
-func generateValidatedGap(word, translation *models.Word, client openrouter.Client) (*openrouter.GeneratedGap, error) {
+// Keep the learner lock until the exercise snapshot commits. The same word
+// can occur in several translations, in both clients and in either answer mode.
+func lockGapHistory(tx *gorm.DB, userID uint, word *models.Word) error {
+	return tx.Exec("SELECT pg_advisory_xact_lock(?, hashtext(?))", userID, word.ID.String()).Error
+}
+
+func nextWordGap(tx *gorm.DB, userID uint, word, translation *models.Word) (*models.WordGap, error) {
+	var previous []string
+	if err := tx.Raw(`
+		SELECT gap_state->>'sentence' FROM exercises
+		WHERE user_id = ? AND gap_state IS NOT NULL
+		  AND gap_state->>'language' = ? AND gap_state->>'answer' = ?
+		ORDER BY created_at DESC, id DESC
+	`, userID, word.Language, word.Word).Scan(&previous).Error; err != nil {
+		return nil, err
+	}
+
+	seen := make(map[string]bool, len(previous))
+	var examples []string
+	for _, sentence := range previous {
+		key := gapSentenceKey(sentence, word.Language)
+		if !seen[key] && len(examples) < maxGapPromptExamples {
+			examples = append(examples, sentence)
+		}
+		seen[key] = true
+	}
+
+	load := func() (*models.WordGap, error) {
+		var variants []models.WordGap
+		if err := tx.Where("word_id = ? AND translation_word_id = ?", word.ID, translation.ID).
+			Order("created_at, sentence").Find(&variants).Error; err != nil {
+			return nil, err
+		}
+		for i := range variants {
+			gap := &variants[i]
+			key := gapSentenceKey(gap.Sentence, word.Language)
+			if seen[key] {
+				continue
+			}
+			if validGapContent(word, &openrouter.GeneratedGap{Sentence: gap.Sentence, Distractors: gap.Distractors}) {
+				return gap, nil
+			}
+			seen[key] = true
+		}
+		return nil, nil
+	}
+	if gap, err := load(); err != nil || gap != nil {
+		return gap, err
+	}
+
+	// Only cache misses wait for another learner's in-flight generation.
+	key := "word-gap:" + word.ID.String() + ":" + translation.ID.String()
+	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", key).Error; err != nil {
+		return nil, err
+	}
+	if gap, err := load(); err != nil || gap != nil {
+		return gap, err
+	}
+	generated, err := generateValidatedGap(word, translation, openrouter.NewClient(), examples, seen)
+	if err != nil {
+		return nil, err
+	}
+	gap := &models.WordGap{
+		WordID: word.ID, TranslationWordID: translation.ID, Model: config.GetOpenRouterModel(),
+		Sentence: generated.Sentence, Distractors: generated.Distractors,
+	}
+	return gap, tx.Create(gap).Error
+}
+
+func generateValidatedGap(word, translation *models.Word, client openrouter.Client, examples []string, seen map[string]bool) (*openrouter.GeneratedGap, error) {
 	target := openrouter.GapTarget{
 		Answer: word.Word, Language: word.Language.DisplayName(), Idiom: word.Type == enums.TypeIdiom,
 		Translation: translation.Word, TranslationLanguage: translation.Language.DisplayName(),
+		PreviousSentences: examples,
 	}
 	gap, err := client.GenerateGap(target)
 	if err != nil || gap == nil {
 		return nil, errors.Join(ErrGapGenerationFailed, err)
 	}
+	if seen[gapSentenceKey(gap.Sentence, word.Language)] {
+		// The first attempt may have repeated an older sentence outside the prompt window.
+		target.PreviousSentences = append([]string{gap.Sentence}, examples...)
+		gap, err = client.GenerateGap(target)
+		if err != nil || gap == nil {
+			return nil, errors.Join(ErrGapGenerationFailed, err)
+		}
+	}
 	gap.Sentence = strings.TrimSpace(gap.Sentence)
 	for i, option := range gap.Distractors {
 		gap.Distractors[i] = strings.TrimSpace(option)
 	}
-	if !validGapContent(word, gap) {
+	if !validGapContent(word, gap) || seen[gapSentenceKey(gap.Sentence, word.Language)] {
 		return nil, ErrGapGenerationFailed
 	}
 	valid, err := client.ValidateGap(target, *gap)
@@ -178,41 +231,70 @@ func PreparePendingGap(exercise PendingExercise) (*models.GapState, error) {
 	if vocabulary.UserID != exercise.UserID || !exercise.ExerciseType.IsGap() {
 		return nil, ErrExerciseNotFound
 	}
-	pending := db.DB.Model(&models.Exercise{}).
-		Where("id = ? AND type = ? AND status = ?", exercise.ExerciseID, exercise.ExerciseType, enums.ExerciseStatusPending).
-		Where("id IN (?)", db.DB.Model(&models.ExerciseVocabulary{}).Select("exercise_id").
-			Where("vocabulary_id = ? AND is_correct", vocabulary.ID))
-	word, translation := gapWords(vocabulary)
-	var gap *models.WordGap
-	if word != nil {
-		gap, err = getOrCreateWordGap(word, translation)
-	}
-	if word == nil || err != nil {
-		// Keep the scheduled slot and target. The next runner tick delivers a translation instead.
-		fallback := enums.ExerciseTypeBasicDirect
-		if vocabulary.Translation.Original.Language == vocabulary.User.Settings.MainLearningLanguage {
-			fallback = enums.ExerciseTypeBasicReversed
+	var state *models.GapState
+	err = db.DB.Transaction(func(tx *gorm.DB) error {
+		pending := tx.Model(&models.Exercise{}).
+			Where("id = ? AND type = ? AND status = ?", exercise.ExerciseID, exercise.ExerciseType, enums.ExerciseStatusPending).
+			Where("id IN (?)", tx.Model(&models.ExerciseVocabulary{}).Select("exercise_id").
+				Where("vocabulary_id = ? AND is_correct", vocabulary.ID)).Session(&gorm.Session{})
+		word, translation := gapWords(vocabulary)
+		var gap *models.WordGap
+		var retry *models.GapState
+		if word != nil {
+			if err := lockGapHistory(tx, exercise.UserID, word); err != nil {
+				return err
+			}
+			var stored models.Exercise
+			if err := pending.Select("gap_state").Take(&stored).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			} else if err != nil {
+				return err
+			}
+			// A send retry still belongs to the same exercise, including button order.
+			if prior := stored.GapState; prior != nil && prior.Language == word.Language && prior.Answer == word.Word &&
+				gapMode(vocabulary.Progress) == exercise.ExerciseType {
+				retry = prior
+			} else {
+				gap, err = nextWordGap(tx, exercise.UserID, word, translation)
+				if err != nil && !errors.Is(err, ErrGapGenerationFailed) {
+					return err
+				}
+			}
+		}
+		if word == nil || err != nil {
+			// Keep the scheduled slot and target. The next runner tick delivers a translation instead.
+			fallback := enums.ExerciseTypeBasicDirect
+			if vocabulary.Translation.Original.Language == vocabulary.User.Settings.MainLearningLanguage {
+				fallback = enums.ExerciseTypeBasicReversed
+			}
+			if err != nil {
+				logger.L().Warnw("replacing unavailable gap exercise", "exercise_id", exercise.ExerciseID, "error", err)
+			}
+			return pending.Updates(map[string]any{"type": fallback, "gap_state": nil}).Error
+		}
+		current, err := refreshExerciseTarget(tx, vocabulary, nil)
+		if errors.Is(err, errNoExerciseTypeAvailable) {
+			return nil
 		}
 		if err != nil {
-			logger.L().Warnw("replacing unavailable gap exercise", "exercise_id", exercise.ExerciseID, "error", err)
+			return err
 		}
-		return nil, pending.Updates(map[string]any{"type": fallback, "gap_state": nil}).Error
-	}
-	current, err := refreshExerciseTarget(db.DB, vocabulary, nil)
-	if errors.Is(err, errNoExerciseTypeAvailable) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if current.User.Settings.MainLearningLanguage != word.Language {
-		return nil, nil
-	}
-	mode := gapMode(current.Progress)
-	state := newGapState(gap, word, mode)
-	saved := pending.Updates(models.Exercise{Type: mode, GapState: state})
-	if saved.Error != nil || saved.RowsAffected == 0 {
-		return nil, saved.Error
-	}
-	return state, nil
+		if current.User.Settings.MainLearningLanguage != word.Language {
+			return nil
+		}
+		mode := gapMode(current.Progress)
+		if retry != nil {
+			if mode == exercise.ExerciseType {
+				state = retry
+			}
+			return nil
+		}
+		prepared := newGapState(gap, word, mode)
+		saved := pending.Updates(models.Exercise{Type: mode, GapState: prepared})
+		if saved.Error == nil && saved.RowsAffected > 0 {
+			state = prepared
+		}
+		return saved.Error
+	})
+	return state, err
 }

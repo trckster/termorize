@@ -90,7 +90,7 @@ func TestDescriptionRequestsUseSelectedModelAndSupportedSampling(t *testing.T) {
 
 func TestGapRequestsUseTranslationContextAndRequireExplicitValidation(t *testing.T) {
 	setupClientTestConfig(t)
-	target := GapTarget{Answer: "break the ice", Language: "English", Translation: "rompere il ghiaccio", TranslationLanguage: "Italian", Idiom: true}
+	target := GapTarget{Answer: "break the ice", Language: "English", Translation: "rompere il ghiaccio", TranslationLanguage: "Italian", Idiom: true, PreviousSentences: []string{"A name game helped us ___."}}
 	calls := 0
 	c := &client{apiKey: "test", model: "openai/gpt-6-sol", http: &http.Client{Transport: descriptionRoundTripper(func(r *http.Request) (*http.Response, error) {
 		var request chatRequest

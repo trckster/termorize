@@ -23,7 +23,7 @@ Termorize needs an internet connection. If launch fails offline, reconnect and t
 - **Idiom of the day** — Discover an idiom in any of the ten learning languages, translate its meaning with AI, and save it to vocabulary. Opt into Telegram delivery at 11:00 in your timezone.
 - **Instant translation** — Translate across ten languages and save results in one click.
 - **Smart exercises** — Practice with typed, multiple-choice, character, and matching quizzes.
-- **Fill the Gap** — Complete sentences with saved words and idioms in your main learning language. Choose from four options below 70% mastery or type the missing expression at 70% and above, on the web or in Telegram.
+- **Fill the Gap** — Complete sentences with saved words and idioms in your main learning language. Each new exercise uses a sentence you haven't seen for that word across web quizzes, collection practice and Telegram. Choose from four options below 70% mastery or type the missing expression at 70% and above.
 - **Progress tracking** — Review exercise history, mastery changes, and activity charts.
 - **Collections** — Build, reorder, filter, and share themed word sets.
 - **Telegram bot** — Schedule synced daily exercises by count, timezone, and active hours.
