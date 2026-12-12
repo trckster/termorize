@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { Download, ChevronUp } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
 import { useI18n } from '@/composables/useI18n'
 import { installMethod, requestInstall } from '@/lib/pwa'
 
@@ -45,5 +46,8 @@ async function install() {
                       : t.installFailed
             }}
         </p>
+        <Button v-if="!installMethod" type="button" variant="link" class="px-0" @click="expanded = false">
+            {{ t.close }}
+        </Button>
     </div>
 </template>

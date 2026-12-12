@@ -81,6 +81,23 @@ test('a failed install prompt opens Android instructions that can be collapsed',
     await expect(install(page)).toHaveAttribute('aria-expanded', 'false')
 })
 
+test.describe('desktop', () => {
+    test.use({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/133.0.0.0 Safari/537.36' })
+
+    test('a failed install prompt leaves a dismissible message', async ({ page }) => {
+        await setup(page, true)
+        await page.goto('/settings')
+        await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+        await offerInstall(page, 'failed')
+        await install(page).click()
+        const message = page.getByText(/Try installing from your browser menu/)
+        await expect(message).toBeVisible()
+        await expect(install(page)).toHaveCount(0)
+        await page.getByRole('button', { name: 'Close', exact: true }).click()
+        await expect(message).toBeHidden()
+    })
+})
+
 test('Settings offers browser instructions and responds to installation outside the app', async ({ page }) => {
     await setup(page, true)
     await page.goto('/settings')
