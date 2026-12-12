@@ -111,6 +111,13 @@ const admin = {
     usersDescription:
         'Up to 50 users, including deleted accounts, sorted by their latest vocabulary addition or finished exercise.',
     usersTotal: 'Total users',
+    installsHeading: 'Mobile web app installs',
+    installsNote:
+        'Counted on the first launch from the home screen since tracking began. Existing installs are included.',
+    installsPlatform: 'Platform',
+    installsWeek: 'Last 7 days',
+    installsMonth: 'Last 30 days',
+    installsTotal: 'All time',
     usersId: 'User ID',
     usersName: 'Name',
     usersUsername: 'Username',

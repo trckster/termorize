@@ -12,7 +12,14 @@ export type AdminUser = {
     deleted_at: string | null
 }
 
+type InstallCounts = {
+    last_7_days: number
+    last_30_days: number
+    total: number
+}
+
 export type AdminUsersResponse = {
+    pwa_installs: Record<'iphone' | 'android', InstallCounts>
     data: AdminUser[]
     total: number
 }

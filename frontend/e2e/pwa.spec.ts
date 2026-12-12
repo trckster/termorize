@@ -266,3 +266,55 @@ test('manifest loads launcher icons and offline navigation can be retried', asyn
     await page.getByRole('button', { name: 'Retry' }).click()
     await expect(install(page)).toBeVisible()
 })
+
+for (const platform of ['iphone', 'android']) {
+    test(`first standalone launch on ${platform} retries with the same ID until acknowledged`, async ({ page }) => {
+        await setup(page)
+        if (platform === 'iphone') {
+            await page.addInitScript(() => {
+                Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)' })
+                Object.defineProperty(navigator, 'standalone', { value: true })
+            })
+        } else {
+            await launchStandalone(page)
+        }
+        const reports: { id: string; platform: string }[] = []
+        await page.route('**/api/pwa-installs', (route) => {
+            reports.push(route.request().postDataJSON())
+            return route.fulfill({ status: reports.length === 1 ? 503 : 204 })
+        })
+        await page.goto('/')
+        await expect.poll(() => reports.length).toBe(1)
+        expect(reports[0].platform).toBe(platform)
+        expect(reports[0].id).toMatch(/^[a-f0-9-]{36}$/)
+        await page.reload()
+        await expect.poll(() => page.evaluate(() => localStorage.getItem('termorize.pwa-install'))).toBe('reported')
+        await page.reload()
+        await expect(page.getByRole('button', { name: 'Continue via Telegram' })).toBeVisible()
+        expect(reports).toEqual([reports[0], reports[0]])
+    })
+}
+
+test('admin shows mobile installs even without recent users and browser visits do not count', async ({ page }) => {
+    await setup(page, true)
+    const reports: string[] = []
+    page.on('request', (request) => {
+        if (request.url().endsWith('/pwa-installs')) reports.push(request.url())
+    })
+    await page.route('**/api/admin/users', (route) =>
+        route.fulfill({
+            json: {
+                data: [],
+                total: 0,
+                pwa_installs: {
+                    iphone: { last_7_days: 1, last_30_days: 3, total: 8 },
+                    android: { last_7_days: 0, last_30_days: 0, total: 0 },
+                },
+            },
+        })
+    )
+    await page.goto('/admin/users')
+    await expect(page.getByRole('row', { name: 'iPhone 1 3 8' })).toBeVisible()
+    await expect(page.getByRole('row', { name: 'Android 0 0 0' })).toBeVisible()
+    expect(reports).toEqual([])
+})
