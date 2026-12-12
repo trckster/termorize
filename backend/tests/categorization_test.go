@@ -118,6 +118,9 @@ func TestCategorizationAdminAuthorizationValidationAndSharedUpdates(t *testing.T
 	for _, route := range []struct{ method, path string }{
 		{http.MethodGet, "/api/admin/categorization/unknown"},
 		{http.MethodGet, "/api/admin/categorization/mismatches"},
+		{http.MethodGet, "/api/admin/categorization/words"},
+		{http.MethodGet, "/api/admin/categorization/stats"},
+		{http.MethodPost, "/api/admin/categorization/restart"},
 		{http.MethodPut, path},
 	} {
 		testkit.RequireStatus(t, testkit.Request(t, route.method, route.path, nil), http.StatusUnauthorized)
@@ -127,7 +130,7 @@ func TestCategorizationAdminAuthorizationValidationAndSharedUpdates(t *testing.T
 		testkit.RequireStatus(t, testkit.AuthedRequest(t, admin, http.MethodPut, path, map[string]any{"part_of_speech": value}), http.StatusBadRequest)
 	}
 	for _, query := range []string{"page=0", "page=-1", "page=abc", "page_size=0", "page_size=101"} {
-		for _, list := range []string{"unknown", "mismatches"} {
+		for _, list := range []string{"unknown", "mismatches", "words"} {
 			testkit.RequireStatus(t, testkit.AuthedRequest(t, admin, http.MethodGet, "/api/admin/categorization/"+list+"?"+query, nil), http.StatusBadRequest)
 		}
 	}
@@ -157,7 +160,11 @@ func TestCategorizationAdminAuthorizationValidationAndSharedUpdates(t *testing.T
 		assert.Equal(t, &noun, list.Data[0].Translation.Translation.PartOfSpeech)
 	}
 	for _, value := range []string{"noun", "verb", "unknown"} {
-		testkit.RequireStatus(t, testkit.AuthedRequest(t, admin, http.MethodPut, path, map[string]any{"part_of_speech": value}), http.StatusConflict)
+		response := testkit.AuthedRequest(t, admin, http.MethodPut, path, map[string]any{"part_of_speech": value})
+		testkit.RequireStatus(t, response, http.StatusOK)
+		testkit.DecodeJSON(t, response, &saved)
+		assert.Equal(t, enums.PartOfSpeech(value), *saved.PartOfSpeech)
+		assert.Equal(t, enums.TypeIdiom, saved.Type)
 	}
 	testkit.RequireStatus(t, testkit.AuthedRequest(t, admin, http.MethodPut, "/api/admin/words/"+pending.ID.String()+"/part-of-speech", map[string]any{"part_of_speech": "verb"}), http.StatusOK)
 	testkit.RequireStatus(t, testkit.AuthedRequest(t, admin, http.MethodPut, "/api/admin/words/"+uuid.NewString()+"/part-of-speech", map[string]any{"part_of_speech": "verb"}), http.StatusNotFound)
@@ -203,9 +210,9 @@ func TestCategorizationListsUnknownsAndEveryCompletedMismatch(t *testing.T) {
 	testkit.RequireStatus(t, response, http.StatusOK)
 	var words services.UnknownWordsResponse
 	testkit.DecodeJSON(t, response, &words)
-	assert.Equal(t, int64(2), words.Pagination.Total)
-	require.Len(t, words.Data, 2)
-	assert.ElementsMatch(t, []uuid.UUID{u.ID, uTwin.ID}, []uuid.UUID{words.Data[0].ID, words.Data[1].ID})
+	assert.Equal(t, int64(3), words.Pagination.Total)
+	require.Len(t, words.Data, 3)
+	assert.ElementsMatch(t, []uuid.UUID{u.ID, uTwin.ID, p.ID}, []uuid.UUID{words.Data[0].ID, words.Data[1].ID, words.Data[2].ID})
 	var ids []uuid.UUID
 	for _, page := range []string{"1", "2"} {
 		response = testkit.AuthedRequest(t, admin, http.MethodGet, "/api/admin/categorization/mismatches?page_size=2&page="+page, nil)
@@ -251,25 +258,13 @@ func TestCategorizationMismatchesExcludeDeletedVocabulary(t *testing.T) {
 	assert.Nil(t, list.Data[0].DeletedAt)
 }
 
-type observedClassificationStore struct {
-	classification.WordStore
-	saved chan struct{}
-}
-
-func (s observedClassificationStore) Save(ctx context.Context, word models.Word, category enums.PartOfSpeech) error {
-	err := s.WordStore.Save(ctx, word, category)
-	s.saved <- struct{}{}
-	return err
-}
-
 func TestConditionalClassificationSavesAndManualRaces(t *testing.T) {
 	for _, change := range []string{"manual", "text", "language", "deleted"} {
 		t.Run(change, func(t *testing.T) {
 			testkit.Truncate(t)
 			word := categoryWord(t, "word", nil)
 			started, release := make(chan struct{}), make(chan struct{})
-			saved := make(chan struct{}, 1)
-			worker := classification.NewWorker(observedClassificationStore{WordStore: classification.WordStore{DB: db.DB}, saved: saved}, func(ctx context.Context, text string, language enums.Language) (enums.PartOfSpeech, error) {
+			worker := classification.NewWorker(classification.WordStore{DB: db.DB}, func(ctx context.Context, text string, language enums.Language) (enums.PartOfSpeech, error) {
 				assert.Equal(t, "word", text)
 				assert.Equal(t, enums.LanguageEn, language)
 				close(started)
@@ -302,11 +297,8 @@ func TestConditionalClassificationSavesAndManualRaces(t *testing.T) {
 				require.NoError(t, db.DB.Delete(&word).Error)
 			}
 			close(release)
-			select {
-			case <-saved:
-			case <-time.After(time.Second):
-				t.Fatal("classification did not finish saving")
-			}
+			require.Eventually(t, func() bool { return !worker.Stats().Active }, time.Second, time.Millisecond)
+			require.Zero(t, worker.Stats().Failed)
 			cancel()
 			<-done
 			var stored models.Word
@@ -326,7 +318,7 @@ func TestConditionalClassificationSavesAndManualRaces(t *testing.T) {
 	}
 }
 
-func TestConcurrentManualChoicesOnlyOneCanWin(t *testing.T) {
+func TestConcurrentManualChoicesCanReplaceExistingCategories(t *testing.T) {
 	testkit.Truncate(t)
 	word := categoryWord(t, "race", nil)
 	results := make(chan error, 2)
@@ -341,18 +333,17 @@ func TestConcurrentManualChoicesOnlyOneCanWin(t *testing.T) {
 	}
 	wg.Wait()
 	close(results)
-	wins, conflicts := 0, 0
+	wins := 0
 	for err := range results {
 		if err == nil {
 			wins++
-		} else if errors.Is(err, services.ErrPartOfSpeechPermanent) {
-			conflicts++
 		} else {
 			t.Fatal(err)
 		}
 	}
-	assert.Equal(t, 1, wins)
-	assert.Equal(t, 1, conflicts)
+	assert.Equal(t, 2, wins)
+	require.NoError(t, db.DB.First(&word, "id = ?", word.ID).Error)
+	assert.Contains(t, []enums.PartOfSpeech{enums.PartOfSpeechNoun, enums.PartOfSpeechVerb}, *word.PartOfSpeech)
 }
 
 func TestStandaloneClassificationSweepPersistsAllPendingWords(t *testing.T) {
@@ -382,64 +373,40 @@ func TestStandaloneClassificationSweepPersistsAllPendingWords(t *testing.T) {
 	require.NoError(t, classification.NewWorker(classification.WordStore{DB: db.DB}, nil).RunSweep(ctx), "a second process must skip all completed words")
 }
 
-func TestStandaloneSweepAndBackendWorkerCannotOverwriteEachOther(t *testing.T) {
-	for _, winner := range []string{"backend", "hourly job"} {
-		t.Run(winner, func(t *testing.T) {
-			testkit.Truncate(t)
-			word := categoryWord(t, "overlap", nil)
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			started := make(chan struct{}, 2)
-			releaseBackend, releaseSweep := make(chan struct{}), make(chan struct{})
-			decide := func(release <-chan struct{}, category enums.PartOfSpeech) classification.Decide {
-				return func(ctx context.Context, _ string, _ enums.Language) (enums.PartOfSpeech, error) {
-					started <- struct{}{}
-					select {
-					case <-release:
-						return category, nil
-					case <-ctx.Done():
-						return "", ctx.Err()
-					}
-				}
-			}
-			saved := make(chan struct{}, 2)
-			store := observedClassificationStore{WordStore: classification.WordStore{DB: db.DB}, saved: saved}
-			backend := classification.NewWorker(store, decide(releaseBackend, enums.PartOfSpeechNoun))
-			sweep := classification.NewWorker(store, decide(releaseSweep, enums.PartOfSpeechUnknown))
-			backend.Enqueue(word.ID)
-			backendDone, sweepDone := make(chan struct{}), make(chan error, 1)
-			go func() { defer close(backendDone); backend.Run(ctx) }()
-			go func() { defer close(sweepDone); sweepDone <- sweep.RunSweep(ctx) }()
-			t.Cleanup(func() { cancel(); <-backendDone; <-sweepDone })
-			for i := 0; i < 2; i++ {
-				select {
-				case <-started:
-				case <-ctx.Done():
-					t.Fatal("both classifiers must start before either saves")
-				}
-			}
-			first, second := releaseBackend, releaseSweep
-			expected := enums.PartOfSpeechNoun
-			if winner == "hourly job" {
-				first, second = releaseSweep, releaseBackend
-				expected = enums.PartOfSpeechUnknown
-			}
-			close(first)
-			select {
-			case <-saved:
-			case <-ctx.Done():
-				t.Fatal("first classification did not save")
-			}
-			close(second)
-			select {
-			case <-saved:
-			case <-ctx.Done():
-				t.Fatal("second classification did not finish")
-			}
-			require.NoError(t, <-sweepDone)
-			require.NoError(t, db.DB.First(&word, "id = ?", word.ID).Error)
-			require.NotNil(t, word.PartOfSpeech)
-			assert.Equal(t, expected, *word.PartOfSpeech)
-		})
+func TestStandaloneSweepAndBackendWorkerShareWordClaim(t *testing.T) {
+	testkit.Truncate(t)
+	word := categoryWord(t, "overlap", nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	started, release := make(chan struct{}), make(chan struct{})
+	store := classification.WordStore{DB: db.DB}
+	backend := classification.NewWorker(store, func(ctx context.Context, _ string, _ enums.Language) (enums.PartOfSpeech, error) {
+		close(started)
+		select {
+		case <-release:
+			return enums.PartOfSpeechNoun, nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	})
+	backend.Enqueue(word.ID)
+	done := make(chan struct{})
+	go func() { defer close(done); backend.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("backend classification did not start")
 	}
+	sweep := classification.NewWorker(store, func(context.Context, string, enums.Language) (enums.PartOfSpeech, error) {
+		t.Error("hourly sweep classified an already claimed word")
+		return enums.PartOfSpeechUnknown, nil
+	})
+	require.NoError(t, sweep.RunSweep(ctx))
+	require.Zero(t, sweep.Stats().Processed)
+	close(release)
+	require.Eventually(t, func() bool { return !backend.Stats().Active }, time.Second, time.Millisecond)
+	require.NoError(t, db.DB.First(&word, "id = ?", word.ID).Error)
+	require.NotNil(t, word.PartOfSpeech)
+	assert.Equal(t, enums.PartOfSpeechNoun, *word.PartOfSpeech)
 }
