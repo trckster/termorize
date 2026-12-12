@@ -328,14 +328,7 @@ func retryWithoutGeneration(userID uint, vocabulary *models.Vocabulary, collecti
 	if collection == nil {
 		return createRandomExerciseForVocabulary(userID, vocabulary.ID, nil, excludeAudio, true)
 	}
-	ids, err := collectionPracticeVocabularyIDs(db.DB, userID, collection.ID)
-	if err != nil {
-		return nil, err
-	}
-	if !containsUUID(ids, vocabulary.ID) {
-		return nil, ErrCollectionPracticeVocabularyUnavailable
-	}
-	current, err := loadExerciseVocabulary(vocabulary.ID)
+	current, ids, err := loadPracticeTarget(userID, collection.ID, vocabulary.ID)
 	if err != nil {
 		return nil, err
 	}

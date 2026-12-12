@@ -224,7 +224,7 @@ func validGapContent(word *models.Word, gap *openrouter.GeneratedGap) bool {
 	return true
 }
 
-func replaceUnavailableGap(tx, pending *gorm.DB, exercise PendingExercise) error {
+func replaceUnavailableGap(tx, pending *gorm.DB, exercise PendingExercise, generationFailed bool) error {
 	var stored models.Exercise
 	if err := pending.Take(&stored).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
@@ -235,7 +235,7 @@ func replaceUnavailableGap(tx, pending *gorm.DB, exercise PendingExercise) error
 	if result.Error != nil || result.RowsAffected == 0 || stored.ScheduledFor == nil {
 		return result.Error
 	}
-	_, err := createReplacementPendingExerciseWithoutDescription(tx, exercise.UserID, *stored.ScheduledFor)
+	_, err := createReplacementPendingExerciseWithConfig(tx, exercise.UserID, *stored.ScheduledFor, false, generationFailed)
 	return err
 }
 
@@ -253,6 +253,9 @@ func PreparePendingGap(exercise PendingExercise) (*models.GapState, error) {
 			Where("id = ? AND type = ? AND status = ?", exercise.ExerciseID, exercise.ExerciseType, enums.ExerciseStatusPending).
 			Where("id IN (?)", tx.Model(&models.ExerciseVocabulary{}).Select("exercise_id").
 				Where("vocabulary_id = ? AND is_correct", vocabulary.ID)).Session(&gorm.Session{})
+		if !slices.Contains(vocabulary.User.Settings.TelegramExerciseTypes, gapMode(vocabulary.Progress)) {
+			return replaceUnavailableGap(tx, pending, exercise, false)
+		}
 		word, translation := gapWords(vocabulary)
 		var gap *models.WordGap
 		var prepared *models.GapState
@@ -287,7 +290,7 @@ func PreparePendingGap(exercise PendingExercise) (*models.GapState, error) {
 				logger.L().Warnw("replacing unavailable gap exercise", "exercise_id", exercise.ExerciseID, "error", err)
 			}
 			if !slices.Contains(vocabulary.User.Settings.TelegramExerciseTypes, fallback) {
-				return replaceUnavailableGap(tx, pending, exercise)
+				return replaceUnavailableGap(tx, pending, exercise, err != nil)
 			}
 			return pending.Updates(map[string]any{"type": fallback, "gap_state": nil}).Error
 		}
@@ -303,7 +306,7 @@ func PreparePendingGap(exercise PendingExercise) (*models.GapState, error) {
 		}
 		mode := gapMode(current.Progress)
 		if !slices.Contains(current.User.Settings.TelegramExerciseTypes, mode) {
-			return replaceUnavailableGap(tx, pending, exercise)
+			return replaceUnavailableGap(tx, pending, exercise, false)
 		}
 		if prepared == nil {
 			prepared = newGapState(gap, word, mode)

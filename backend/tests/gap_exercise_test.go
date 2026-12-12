@@ -630,3 +630,25 @@ func TestQuizAndTelegramFindRareEnabledGapMode(t *testing.T) {
 	require.NoError(t, db.DB.Where("user_id = ? AND status = ?", user.ID, enums.ExerciseStatusPending).Take(&pending).Error)
 	require.Equal(t, enums.ExerciseTypeGapTyped, pending.Type)
 }
+
+func TestScheduledGapReplacedWhenOnlyEnabledModeNoLongerFits(t *testing.T) {
+	testkit.Truncate(t)
+	user := testkit.CreateUser(t, testkit.WithSettings(models.UserSettings{MainLearningLanguage: enums.LanguageEn, TelegramExerciseTypes: []enums.ExerciseType{enums.ExerciseTypeGapChoice}, Telegram: models.UserTelegramSettings{BotEnabled: true}}))
+	first := exerciseSeedVocabulary(t, user.ID, "paper", "carta", enums.LanguageEn, enums.LanguageIt)
+	second := exerciseSeedVocabulary(t, user.ID, "book", "libro", enums.LanguageEn, enums.LanguageIt)
+	pending := exerciseSeedExercise(t, user.ID, enums.ExerciseTypeGapChoice, enums.ExerciseStatusPending, first.ID)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	require.NoError(t, db.DB.Model(&pending).Update("scheduled_for", now).Error)
+	exerciseSetTranslationKnowledge(t, first.ID, 80)
+	due, err := services.GetDuePendingExercises(now)
+	require.NoError(t, err)
+	require.Len(t, due, 1)
+	state, err := services.PreparePendingGap(due[0])
+	require.NoError(t, err)
+	require.Nil(t, state)
+	due, err = services.GetDuePendingExercises(now)
+	require.NoError(t, err)
+	require.Len(t, due, 1)
+	require.Equal(t, second.ID, due[0].VocabularyID)
+	require.Equal(t, enums.ExerciseTypeGapChoice, due[0].ExerciseType)
+}

@@ -88,19 +88,8 @@ func CreateCollectionPracticeExerciseWithOptions(
 		return nil, err
 	}
 
-	collectionVocabularyIDs, err := collectionPracticeVocabularyIDs(db.DB, userID, collectionID)
+	targetVocabulary, collectionVocabularyIDs, err := loadPracticeTarget(userID, collectionID, targetVocabularyID)
 	if err != nil {
-		return nil, err
-	}
-	if !containsUUID(collectionVocabularyIDs, targetVocabularyID) {
-		return nil, ErrCollectionPracticeVocabularyUnavailable
-	}
-
-	targetVocabulary, err := loadExerciseVocabulary(targetVocabularyID)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrCollectionPracticeVocabularyUnavailable
-		}
 		return nil, err
 	}
 
@@ -129,9 +118,35 @@ func CreateCollectionPracticeExerciseWithOptions(
 		excludeAudio,
 	)
 	if !matching && allowMatch && errors.Is(err, ErrNoExerciseTypeAvailable) {
-		return createCollectionPracticeMatchExercise(userID, collection, targetVocabulary, collectionVocabularyIDs)
+		current, ids, loadErr := loadPracticeTarget(userID, collectionID, targetVocabularyID)
+		if loadErr != nil {
+			return nil, loadErr
+		}
+		if slices.Contains(current.User.Settings.QuizExerciseTypes, enums.ExerciseTypeMatchPairs) {
+			return createCollectionPracticeMatchExercise(userID, collection, current, ids)
+		}
 	}
 	return result, err
+}
+
+func loadPracticeTarget(userID uint, collectionID, targetVocabularyID uuid.UUID) (*models.Vocabulary, []uuid.UUID, error) {
+	collectionVocabularyIDs, err := collectionPracticeVocabularyIDs(db.DB, userID, collectionID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !containsUUID(collectionVocabularyIDs, targetVocabularyID) {
+		return nil, nil, ErrCollectionPracticeVocabularyUnavailable
+	}
+
+	targetVocabulary, err := loadExerciseVocabulary(targetVocabularyID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, ErrCollectionPracticeVocabularyUnavailable
+		}
+		return nil, nil, err
+	}
+
+	return targetVocabulary, collectionVocabularyIDs, nil
 }
 
 func containsUUID(ids []uuid.UUID, target uuid.UUID) bool {
