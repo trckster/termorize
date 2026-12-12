@@ -295,3 +295,56 @@ func TestGapRejectsPairsOutsideMainLearningLanguage(t *testing.T) {
 	_, err := services.CreateRandomExerciseOfTypes(user.ID, enums.ExerciseTypeGapChoice, enums.ExerciseTypeGapTyped)
 	require.ErrorIs(t, err, services.ErrNoVocabularyForExercise)
 }
+
+func TestFailedGapGenerationRechecksVocabularyBeforeFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		collection, deleted bool
+		status              int
+	}{
+		{"mastered", false, false, http.StatusUnprocessableEntity},
+		{"deleted", false, true, http.StatusUnprocessableEntity},
+		{"mastered in collection", true, false, http.StatusOK},
+		{"deleted from collection", true, true, http.StatusConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testkit.Truncate(t)
+			user, v := gapLearner(t)
+			exerciseSetTranslationKnowledge(t, v.ID, 85)
+			path := "/api/exercises/random"
+			body := map[string]any{"exclude_audio": true}
+			if tc.collection {
+				collection := collectionSeed(t, "Idioms", &user.ID, false, false)
+				collectionLink(t, collection.ID, v.TranslationID, 0)
+				path = "/api/collections/" + collection.ID.String() + "/practice/exercises"
+				body["target_vocabulary_id"] = v.ID
+			}
+			attempted := false
+			testkit.MockOpenRouter(t, &testkit.FakeOpenRouter{GenerateGapFunc: func(openrouter.GapTarget) (*openrouter.GeneratedGap, error) {
+				attempted = true
+				if tc.deleted {
+					require.NoError(t, db.DB.Model(&models.Vocabulary{}).Where("id = ?", v.ID).Update("deleted_at", time.Now().UTC()).Error)
+				} else {
+					exerciseSetTranslationKnowledge(t, v.ID, 100)
+				}
+				return nil, errors.New("generation unavailable")
+			}})
+			rec := testkit.AuthedRequest(t, user, http.MethodPost, path, body)
+			testkit.RequireStatus(t, rec, tc.status)
+			require.True(t, attempted)
+			if tc.status == http.StatusOK {
+				var q gapQuestion
+				testkit.DecodeJSON(t, rec, &q)
+				assert.False(t, q.Type.IsGap())
+				assert.Equal(t, 100, collectionPracticeKnowledge(t, v.ID))
+				return
+			}
+			if !tc.deleted {
+				assert.Contains(t, rec.Body.String(), services.ErrAllVocabularyMastered.Error())
+			}
+			var count int64
+			require.NoError(t, db.DB.Model(&models.Exercise{}).Count(&count).Error)
+			assert.Zero(t, count)
+		})
+	}
+}

@@ -170,30 +170,6 @@ func validGapContent(word *models.Word, gap *openrouter.GeneratedGap) bool {
 	return true
 }
 
-// A learner can change settings or finish another question while AI content is generated.
-func currentGapMode(tx *gorm.DB, vocabulary *models.Vocabulary, language enums.Language, collection bool) (enums.ExerciseType, error) {
-	var current models.Vocabulary
-	err := tx.Select("id", "user_id", "progress", "mastered_at").
-		Preload("User", func(tx *gorm.DB) *gorm.DB { return tx.Select("id", "settings") }).
-		Where("id = ? AND user_id = ? AND deleted_at IS NULL", vocabulary.ID, vocabulary.UserID).Take(&current).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) && collection {
-		return "", ErrCollectionPracticeVocabularyUnavailable
-	}
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", errNoExerciseTypeAvailable
-	}
-	if err != nil {
-		return "", err
-	}
-	if current.User == nil || (!collection && current.MasteredAt != nil) {
-		return "", errNoExerciseTypeAvailable
-	}
-	if current.User.Settings.MainLearningLanguage != language {
-		return "", nil
-	}
-	return gapMode(current.Progress), nil
-}
-
 func PreparePendingGap(exercise PendingExercise) (*models.GapState, error) {
 	vocabulary, err := loadExerciseVocabulary(exercise.VocabularyID)
 	if err != nil {
@@ -222,13 +198,17 @@ func PreparePendingGap(exercise PendingExercise) (*models.GapState, error) {
 		}
 		return nil, pending.Updates(map[string]any{"type": fallback, "gap_state": nil}).Error
 	}
-	mode, err := currentGapMode(db.DB, vocabulary, word.Language, false)
-	if errors.Is(err, errNoExerciseTypeAvailable) || (err == nil && mode == "") {
+	current, err := refreshExerciseTarget(db.DB, vocabulary, false)
+	if errors.Is(err, errNoExerciseTypeAvailable) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	if current.User.Settings.MainLearningLanguage != word.Language {
+		return nil, nil
+	}
+	mode := gapMode(current.Progress)
 	state := newGapState(gap, word, mode)
 	saved := pending.Updates(models.Exercise{Type: mode, GapState: state})
 	if saved.Error != nil || saved.RowsAffected == 0 {

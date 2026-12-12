@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type RandomExerciseResult struct {
@@ -51,19 +52,6 @@ func createRandomExerciseOfTypes(userID uint, exerciseTypes []enums.ExerciseType
 		return nil, err
 	}
 
-	if len(ids) == 0 {
-		hasVocabulary, err := userHasVocabulary(userID)
-		if err != nil {
-			return nil, err
-		}
-
-		if !hasVocabulary {
-			return nil, ErrNoVocabularyForExercise
-		}
-
-		return nil, ErrAllVocabularyMastered
-	}
-
 	for _, vocabularyID := range ids {
 		result, createErr := createRandomExerciseForVocabulary(userID, vocabularyID, exerciseTypes, excludeAudio)
 		if errors.Is(createErr, errNoExerciseTypeAvailable) {
@@ -77,6 +65,15 @@ func createRandomExerciseOfTypes(userID uint, exerciseTypes []enums.ExerciseType
 		return result, nil
 	}
 
+	if len(ids) == 0 || len(exerciseTypes) == 0 {
+		hasVocabulary, err := userHasVocabulary(userID)
+		if err != nil {
+			return nil, err
+		}
+		if hasVocabulary {
+			return nil, ErrAllVocabularyMastered
+		}
+	}
 	return nil, ErrNoVocabularyForExercise
 }
 
@@ -97,6 +94,9 @@ func userHasVocabulary(userID uint) (bool, error) {
 
 func createRandomExerciseForVocabulary(userID uint, vocabularyID uuid.UUID, requestedTypes []enums.ExerciseType, excludeAudio bool) (*RandomExerciseResult, error) {
 	vocabulary, err := loadExerciseVocabulary(vocabularyID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, errNoExerciseTypeAvailable
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -106,6 +106,27 @@ func createRandomExerciseForVocabulary(userID uint, vocabularyID uuid.UUID, requ
 		return nil, err
 	}
 	return createWebExercise(userID, vocabulary, nil, available, requestedTypes, excludeAudio)
+}
+
+// Generation can outlast a settings change, deletion or another answer. Only
+// lock the refreshed target once the network calls have finished.
+func refreshExerciseTarget(tx *gorm.DB, vocabulary *models.Vocabulary, collection bool) (*models.Vocabulary, error) {
+	query := eligibleVocabularyQuery(tx, vocabulary.UserID)
+	if collection {
+		query = tx.Model(&models.Vocabulary{}).Where("user_id = ? AND deleted_at IS NULL", vocabulary.UserID)
+	}
+	var current models.Vocabulary
+	err := query.Clauses(clause.Locking{Strength: "SHARE"}).
+		Select("id", "user_id", "progress").
+		Preload("User", func(tx *gorm.DB) *gorm.DB { return tx.Select("id", "settings") }).
+		Where("id = ? AND translation_id = ?", vocabulary.ID, vocabulary.TranslationID).Take(&current).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && current.User == nil) {
+		if collection {
+			return nil, ErrCollectionPracticeVocabularyUnavailable
+		}
+		return nil, errNoExerciseTypeAvailable
+	}
+	return &current, err
 }
 
 func createWebExercise(
@@ -145,15 +166,10 @@ func createWebExercise(
 			description = generated.Description
 		}
 	}
-	if err != nil {
-		if len(requested) > 0 {
-			return nil, err
-		}
-		exerciseType, options, err = selectWeightedExerciseType(available, excludeAudio, true)
-		if err != nil {
-			return nil, err
-		}
+	if err != nil && len(requested) > 0 {
+		return nil, err
 	}
+	generationFailed := err != nil
 	if isMatchPairsExerciseType(exerciseType) {
 		return createRandomMatchPairsExercise(userID, options)
 	}
@@ -169,18 +185,21 @@ func createWebExercise(
 	}
 	showIgnoreLanguageSuggestion := false
 	err = db.DB.Transaction(func(tx *gorm.DB) error {
-		needsFallback := false
-		if exerciseType.IsGap() {
-			mode, err := currentGapMode(tx, vocabulary, target.Language, collection != nil)
-			if err != nil {
-				return err
+		needsFallback := generationFailed
+		if exerciseType.IsGap() || generationFailed {
+			current, refreshErr := refreshExerciseTarget(tx, vocabulary, collection != nil)
+			if refreshErr != nil {
+				return refreshErr
 			}
-			if mode == "" || (len(requested) > 0 && !slices.Contains(requested, mode)) {
-				needsFallback = true
-			} else {
-				exerciseType = mode
-				exercise.GapState = newGapState(gap, target, mode)
-				questionWord, language, answerLanguage = gap.Sentence, target.Language, target.Language
+			if !generationFailed {
+				mode := gapMode(current.Progress)
+				needsFallback = current.User.Settings.MainLearningLanguage != target.Language ||
+					(len(requested) > 0 && !slices.Contains(requested, mode))
+				if !needsFallback {
+					exerciseType = mode
+					exercise.GapState = newGapState(gap, target, mode)
+					questionWord, language, answerLanguage = gap.Sentence, target.Language, target.Language
+				}
 			}
 		} else if isDescriptionExerciseType(exerciseType) {
 			eligible, eligibilityErr := lockDescriptionLanguageEligibility(tx, userID, language)
@@ -194,8 +213,9 @@ func createWebExercise(
 			}
 		}
 		if needsFallback {
+			// Other saved words in the original choice or match set may have changed too.
 			for candidate := range available {
-				if isDescriptionExerciseType(candidate) || candidate.IsGap() || isMatchPairsExerciseType(candidate) {
+				if candidate != enums.ExerciseTypeBasicDirect && candidate != enums.ExerciseTypeBasicReversed && !isCharacterExerciseType(candidate) {
 					delete(available, candidate)
 				}
 			}

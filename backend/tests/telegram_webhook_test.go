@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -2522,5 +2523,42 @@ func TestTelegramScheduledGapDeliveryAndWebhook(t *testing.T) {
 			assert.Equal(t, tc.delta, *link.ProgressDelta)
 			assert.Equal(t, tc.knowledge+tc.delta, collectionPracticeKnowledge(t, v.ID))
 		})
+	}
+}
+
+func TestTelegramGapDetectionTimeoutDoesNotBlockLaterDeliveries(t *testing.T) {
+	testkit.Truncate(t)
+	tg := testkit.MockTelegramAPI(t)
+	user, v := gapLearner(t)
+	pending := exerciseSeedExercise(t, user.ID, enums.ExerciseTypeGapChoice, enums.ExerciseStatusPending, v.ID)
+	scheduled := time.Now().UTC().Add(-time.Minute)
+	require.NoError(t, db.DB.Model(&pending).Update("scheduled_for", scheduled).Error)
+	other := testkit.CreateUser(t, testkit.WithSettings(models.UserSettings{Telegram: models.UserTelegramSettings{BotEnabled: true}}))
+	otherWord := exerciseSeedVocabulary(t, other.ID, "book", "libro", enums.LanguageEn, enums.LanguageIt)
+	later := exerciseSeedExercise(t, other.ID, enums.ExerciseTypeBasicDirect, enums.ExerciseStatusPending, otherWord.ID)
+	require.NoError(t, db.DB.Model(&later).Update("scheduled_for", scheduled.Add(time.Second)).Error)
+	mockGap(t, idiomGap, "bite the bullet", "cut corners", "hit the sack")
+	timedOut := false
+	testkit.MockGoogleTranslate(t, &testkit.FakeGoogleTranslate{DetectFunc: func(string) (string, error) {
+		timedOut = true
+		return "", context.DeadlineExceeded
+	}})
+	runners.ProcessDueExercises()
+	require.True(t, timedOut)
+	assert.Equal(t, enums.ExerciseStatusInProgress, exerciseReload(t, later.ID).Status)
+	fallback := exerciseReload(t, pending.ID)
+	assert.Equal(t, enums.ExerciseStatusPending, fallback.Status)
+	assert.Equal(t, enums.ExerciseTypeBasicReversed, fallback.Type)
+	assert.Nil(t, exerciseLink(t, pending.ID, v.ID).Result)
+	runners.ProcessDueExercises()
+	assert.Equal(t, enums.ExerciseStatusInProgress, exerciseReload(t, pending.ID).Status)
+	sent := tg.RequestsFor("sendMessage")
+	require.Len(t, sent, 2)
+	for i, recipient := range []int64{other.TelegramID, user.TelegramID} {
+		var msg struct {
+			ChatID int64 `json:"chat_id"`
+		}
+		require.NoError(t, json.Unmarshal(sent[i].Body, &msg))
+		assert.Equal(t, recipient, msg.ChatID)
 	}
 }

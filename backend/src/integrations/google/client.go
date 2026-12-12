@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"termorize/src/config"
+	"time"
 )
 
 type TranslateClient interface {
@@ -72,6 +73,8 @@ func (c *translateClient) Translate(text, sourceLang, targetLang string) (string
 	return result.Data.Translations[0].TranslatedText, nil
 }
 
+var detectionClient = &http.Client{Timeout: 10 * time.Second}
+
 func (c *translateClient) DetectLanguage(text string) (string, error) {
 	baseURL := "https://translation.googleapis.com/language/translate/v2/detect"
 
@@ -79,7 +82,7 @@ func (c *translateClient) DetectLanguage(text string) (string, error) {
 	params.Add("key", c.apiKey)
 	params.Add("q", text)
 
-	resp, err := http.PostForm(baseURL, params)
+	resp, err := detectionClient.PostForm(baseURL, params)
 	if err != nil {
 		return "", fmt.Errorf("failed to call Google Translate detect API: %w", err)
 	}
