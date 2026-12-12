@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"termorize/src/enums"
 	"termorize/src/logger"
@@ -126,6 +127,15 @@ func SendBasicExerciseMessage(chatID int64, text string, exerciseID uuid.UUID, t
 	return sendTextExerciseMessage(chatID, text, [][]inlineKeyboardButton{{
 		{Text: texts.ButtonExerciseIDK, CallbackData: callbackTypeExercise + ":" + exerciseActionIDK + ":" + exerciseID.String()},
 	}})
+}
+
+func SendGapExerciseMessage(chatID int64, exerciseID uuid.UUID, sentence string, language enums.Language, options []string, texts BotTexts) (*int64, error) {
+	name := escapeTelegramMarkdown(localizedLanguageWithFlag(language, texts))
+	prompt := escapeTelegramMarkdown(sentence)
+	if len(options) == 0 {
+		return SendBasicExerciseMessage(chatID, fmt.Sprintf(texts.QuestionGapReplyFormat, name, prompt), exerciseID, texts)
+	}
+	return sendTextExerciseMessage(chatID, fmt.Sprintf(texts.QuestionGapChoiceFormat, name, prompt), buildGapKeyboard(exerciseID, options))
 }
 
 func SendDescriptionExerciseMessage(chatID int64, text string, exerciseID uuid.UUID, language enums.Language, showSuggestion bool, texts BotTexts) (*int64, error) {

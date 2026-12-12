@@ -27,17 +27,17 @@ func runExerciseRunner() {
 		}
 	}()
 
-	processDueExercises()
+	ProcessDueExercises()
 
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 
 	for range ticker.C {
-		processDueExercises()
+		ProcessDueExercises()
 	}
 }
 
-func processDueExercises() {
+func ProcessDueExercises() {
 	now := time.Now().UTC()
 
 	if err := services.ExpireStaleInProgressExercises(now); err != nil {
@@ -140,7 +140,17 @@ func processDueExercises() {
 			err                error
 		)
 
-		if isAudioExerciseType(exercise.ExerciseType) {
+		if exercise.ExerciseType.IsGap() {
+			gap, prepareErr := services.PreparePendingGap(exercise)
+			if prepareErr != nil {
+				logger.L().Warnw("failed to prepare gap exercise", "exercise_id", exercise.ExerciseID, "error", prepareErr)
+				continue
+			}
+			if gap == nil {
+				continue
+			}
+			messageID, err = telegram.SendGapExerciseMessage(exercise.TelegramID, exercise.ExerciseID, gap.Sentence, gap.Language, gap.Options, texts)
+		} else if isAudioExerciseType(exercise.ExerciseType) {
 			spokenLanguage := exercise.OriginalLanguage
 			answerLanguage := exercise.TranslationLanguage
 			audioWordID := exercise.OriginalWordID
@@ -394,6 +404,7 @@ func isSupportedExerciseType(exerciseType enums.ExerciseType) bool {
 		enums.ExerciseTypeChoiceDirect, enums.ExerciseTypeChoiceReversed,
 		enums.ExerciseTypeCharactersDirect, enums.ExerciseTypeCharactersReversed,
 		enums.ExerciseTypeAudioDirect, enums.ExerciseTypeAudioReversed,
+		enums.ExerciseTypeGapChoice, enums.ExerciseTypeGapTyped,
 		enums.ExerciseTypeDescriptionDirect, enums.ExerciseTypeDescriptionReversed:
 		return true
 	default:

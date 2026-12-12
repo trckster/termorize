@@ -29,8 +29,14 @@ const (
 	ExerciseTypeAudioReversed       ExerciseType = "audio/reversed"
 	ExerciseTypeDescriptionDirect   ExerciseType = "description/direct"
 	ExerciseTypeDescriptionReversed ExerciseType = "description/reversed"
+	ExerciseTypeGapChoice           ExerciseType = "gap/choice"
+	ExerciseTypeGapTyped            ExerciseType = "gap/typed"
 	ExerciseTypeMatchPairs          ExerciseType = "match/pairs"
 )
+
+func (t ExerciseType) IsGap() bool {
+	return t == ExerciseTypeGapChoice || t == ExerciseTypeGapTyped
+}
 
 type ExerciseStatus string
 

@@ -87,8 +87,14 @@ const quizSize = computed(() =>
 )
 const pageTitle = computed(() => (isCollectionPractice.value ? t.value.collectionPracticeTitle : t.value.quizTitle))
 const isMatchQuestion = computed(() => currentExercise.value?.type === 'match/pairs')
+const isGapQuestion = computed(
+    () => currentExercise.value?.type === 'gap/choice' || currentExercise.value?.type === 'gap/typed'
+)
 const isChoiceQuestion = computed(
-    () => currentExercise.value?.type === 'choice/direct' || currentExercise.value?.type === 'choice/reversed'
+    () =>
+        currentExercise.value?.type === 'choice/direct' ||
+        currentExercise.value?.type === 'choice/reversed' ||
+        currentExercise.value?.type === 'gap/choice'
 )
 const isCharacterQuestion = computed(
     () => currentExercise.value?.type === 'characters/direct' || currentExercise.value?.type === 'characters/reversed'
@@ -99,8 +105,13 @@ const isAudioQuestion = computed(
 const isDescriptionQuestion = computed(
     () => currentExercise.value?.type === 'description/direct' || currentExercise.value?.type === 'description/reversed'
 )
-const hasDescriptionFeedback = computed(() =>
-    Boolean(verifyResult.value?.description_feedback?.original || verifyResult.value?.description_feedback?.translation)
+const answerTranslation = computed(() => verifyResult.value?.gap_feedback ?? verifyResult.value?.description_feedback)
+const hasDetailedFeedback = computed(() =>
+    Boolean(
+        verifyResult.value?.gap_feedback ||
+        verifyResult.value?.description_feedback?.original ||
+        verifyResult.value?.description_feedback?.translation
+    )
 )
 const isAnswerDisabled = computed(() => isSubmitting.value || audioIgnoreState.value !== 'idle')
 const audioSpokenLanguageName = computed(() =>
@@ -123,6 +134,9 @@ const questionHint = computed(() => {
     }
     if (isAudioQuestion.value) {
         return t.value.quizTypeAudioHint
+    }
+    if (isGapQuestion.value) {
+        return isChoiceQuestion.value ? t.value.quizTypeGapChoiceHint : t.value.quizTypeGapTypedHint
     }
     if (isDescriptionQuestion.value) {
         return t.value.quizTypeDescriptionHint
@@ -758,7 +772,7 @@ function advanceFromFeedback() {
 
 function scheduleFeedbackAdvance() {
     clearFeedbackAdvance()
-    if (hasDescriptionFeedback.value) return
+    if (hasDetailedFeedback.value) return
     const delay = matchCompleteResult.value ? MATCH_FEEDBACK_ADVANCE_DELAY_MS : FEEDBACK_ADVANCE_DELAY_MS
     feedbackTimeoutId.value = window.setTimeout(advanceFromFeedback, delay)
 }
@@ -929,7 +943,7 @@ function handleKeydown(event: KeyboardEvent) {
 }
 
 function handleQuizBodyClick(event: MouseEvent) {
-    if (state.value !== 'feedback' || event.button !== 0 || hasDescriptionFeedback.value) {
+    if (state.value !== 'feedback' || event.button !== 0 || hasDetailedFeedback.value) {
         return
     }
 
@@ -1344,7 +1358,7 @@ onBeforeUnmount(() => {
                         <template v-else>
                             <div class="flex items-center justify-center gap-2 text-sm text-muted-foreground">
                                 <span class="text-base">{{ getFlag(currentExercise?.language) }}</span>
-                                <template v-if="!isDescriptionQuestion">
+                                <template v-if="!isDescriptionQuestion && !isGapQuestion">
                                     <span aria-hidden="true">→</span>
                                     <span class="text-base">{{ getFlag(currentExercise?.answer_language) }}</span>
                                 </template>
@@ -1381,9 +1395,13 @@ onBeforeUnmount(() => {
                                 </div>
                             </div>
 
-                            <div v-else-if="isDescriptionQuestion" class="text-center">
+                            <div
+                                v-else-if="isDescriptionQuestion || isGapQuestion"
+                                class="text-center"
+                                :lang="currentExercise?.language"
+                            >
                                 <p class="break-words text-xl font-semibold leading-relaxed tracking-tight sm:text-2xl">
-                                    {{ currentExercise?.description }}
+                                    {{ isGapQuestion ? currentExercise?.question_word : currentExercise?.description }}
                                 </p>
                             </div>
 
@@ -1404,6 +1422,7 @@ onBeforeUnmount(() => {
                                     :key="option"
                                     type="button"
                                     :aria-pressed="selectedChoiceIndex === index"
+                                    :lang="currentExercise?.answer_language"
                                     :disabled="isAnswerDisabled"
                                     :class="
                                         selectedChoiceIndex === index
@@ -1511,6 +1530,7 @@ onBeforeUnmount(() => {
                                     ref="answerInputRef"
                                     v-model="answer"
                                     name="answer"
+                                    :lang="currentExercise?.answer_language"
                                     :placeholder="t.quizAnswerPlaceholder"
                                     :disabled="isAnswerDisabled"
                                     class="w-full rounded-md border border-input bg-background px-4 py-3 text-base shadow-sm outline-none transition focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
@@ -1691,14 +1711,21 @@ onBeforeUnmount(() => {
                                 <p class="text-sm text-muted-foreground">{{ t.quizCorrectAnswer }}</p>
                                 <p class="text-xl font-medium">{{ verifyResult?.correct_answer }}</p>
                                 <p
-                                    v-if="verifyResult?.description_feedback"
+                                    v-if="answerTranslation"
                                     class="text-base text-muted-foreground"
-                                    :lang="verifyResult.description_feedback.language"
+                                    :lang="answerTranslation.language"
                                 >
-                                    {{ getFlag(verifyResult.description_feedback.language) }}
-                                    {{ verifyResult.description_feedback.answer_translation }}
+                                    {{ getFlag(answerTranslation.language) }}
+                                    {{ answerTranslation.answer_translation }}
                                 </p>
                             </div>
+                            <p
+                                v-if="verifyResult?.gap_feedback"
+                                class="break-words text-lg leading-relaxed"
+                                :lang="currentExercise?.language"
+                            >
+                                {{ verifyResult.gap_feedback.sentence }}
+                            </p>
                             <div v-if="verifyResult?.description_feedback?.original" class="space-y-1">
                                 <p class="text-sm text-muted-foreground">{{ t.quizDescriptionOriginal }}</p>
                                 <p class="break-words text-base leading-relaxed" :lang="currentExercise?.language">
@@ -1717,7 +1744,7 @@ onBeforeUnmount(() => {
                             <p v-if="!isCollectionPractice" class="text-sm text-muted-foreground">
                                 {{ t.quizKnowledge }}: {{ verifyResult?.knowledge }}%
                             </p>
-                            <Button v-if="hasDescriptionFeedback" @click.stop="advanceFromFeedback">
+                            <Button v-if="hasDetailedFeedback" @click.stop="advanceFromFeedback">
                                 {{ t.quizShortcutContinue }}
                             </Button>
                         </template>

@@ -54,7 +54,8 @@ func handleExerciseAnswer(message *message) (bool, error) {
 		return true, sendDeletedVocabularyMessage(message.Chat.ID, message.ReplyToMessage.MessageID, message.Chat.ID, t.ExerciseVocabularyDeleted)
 	}
 
-	if exercise.ExerciseType == enums.ExerciseTypeChoiceDirect ||
+	if exercise.ExerciseType == enums.ExerciseTypeGapChoice ||
+		exercise.ExerciseType == enums.ExerciseTypeChoiceDirect ||
 		exercise.ExerciseType == enums.ExerciseTypeChoiceReversed ||
 		exercise.ExerciseType == enums.ExerciseTypeMatchPairs {
 		return true, SendReplyMessage(message.Chat.ID, t.ExerciseUseButtons, message.MessageID)
@@ -127,6 +128,9 @@ func addDescriptionFeedback(exercise *services.TelegramMessageExercise, result *
 
 func buildExerciseAnswerResultText(exercise *services.TelegramMessageExercise, result *services.VerifyAnswerResult, t BotTexts) string {
 	text := buildExerciseAnswerOutcomeText(exercise, result, t)
+	if gap := exercise.GapState; gap != nil && exercise.ExerciseType.IsGap() {
+		text += "\n\n" + gap.Language.Flag() + " " + escapeTelegramMarkdown(gap.CompletedSentence())
+	}
 	if feedback := result.DescriptionFeedback; feedback != nil && feedback.Original != "" {
 		language := exercise.OriginalLanguage
 		if exercise.ExerciseType == enums.ExerciseTypeDescriptionReversed {

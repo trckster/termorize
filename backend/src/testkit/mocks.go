@@ -42,6 +42,8 @@ func MockGoogleTranslate(t *testing.T, fake *FakeGoogleTranslate) *FakeGoogleTra
 }
 
 type FakeOpenRouter struct {
+	GenerateGapFunc                   func(openrouter.GapTarget) (*openrouter.GeneratedGap, error)
+	ValidateGapFunc                   func(openrouter.GapTarget, openrouter.GeneratedGap) (bool, error)
 	TranslateIdiomFunc                func(context.Context, string, string, string) (string, error)
 	GenerateFunc                      func(prompt string, allowedLanguages []string) (*openrouter.GeneratedCollection, error)
 	GenerateDescriptionFunc           func(word, wordLanguage, translation, translationLanguage, descriptionLanguage string) (*openrouter.GeneratedDescription, error)
@@ -131,4 +133,18 @@ func installDefaultExternalFakes() {
 	openrouter.NewSpeechClient = func(string, string, string) openrouter.SpeechClient { return &FakeOpenRouterSpeech{} }
 
 	telegram.SetAPIBaseURLForTest("http://127.0.0.1:0")
+}
+
+func (f *FakeOpenRouter) GenerateGap(target openrouter.GapTarget) (*openrouter.GeneratedGap, error) {
+	if f.GenerateGapFunc != nil {
+		return f.GenerateGapFunc(target)
+	}
+	return nil, openrouter.ErrNotConfigured
+}
+
+func (f *FakeOpenRouter) ValidateGap(target openrouter.GapTarget, gap openrouter.GeneratedGap) (bool, error) {
+	if f.ValidateGapFunc != nil {
+		return f.ValidateGapFunc(target, gap)
+	}
+	return false, openrouter.ErrNotConfigured
 }

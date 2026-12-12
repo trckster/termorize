@@ -54,6 +54,8 @@ type BotTexts struct {
 	QuestionTranslateReplyFormat      string
 	QuestionTranslateChoiceFormat     string
 	QuestionTranslateCharactersFormat string
+	QuestionGapChoiceFormat           string
+	QuestionGapReplyFormat            string
 	QuestionDescriptionReplyFormat    string
 
 	MenuDeleteWord                   string
@@ -183,6 +185,8 @@ var botTextsEn = BotTexts{
 	QuestionTranslateReplyFormat:      "Translate word *%s* to %s\n\n(answer with reply)",
 	QuestionTranslateChoiceFormat:     "Translate word *%s* to %s\n\nChoose one of the options below.",
 	QuestionTranslateCharactersFormat: "Translate word *%s* to %s\n\nBuild the answer from the characters below.",
+	QuestionGapChoiceFormat:           "*Fill the Gap* · %s\n\n%s\n\nChoose the missing word or expression.",
+	QuestionGapReplyFormat:            "*Fill the Gap* · %s\n\n%s\n\nReply with the missing word or expression.",
 	QuestionDescriptionReplyFormat:    "Guess the word described below in %s:\n\n%s\n\n(answer with reply)",
 
 	MenuDeleteWord:                   "Send the word you want to delete from vocabulary 🗑️",
@@ -347,6 +351,8 @@ var botTextsRu = BotTexts{
 	QuestionTranslateReplyFormat:      "Переведи слово *%s* на %s\n\n(ответь реплаем)",
 	QuestionTranslateChoiceFormat:     "Переведи слово *%s* на %s\n\nВыбери один из вариантов ниже.",
 	QuestionTranslateCharactersFormat: "Переведи слово *%s* на %s\n\nСобери ответ из символов ниже.",
+	QuestionGapChoiceFormat:           "*Заполни пропуск* · %s\n\n%s\n\nВыбери пропущенное слово или выражение.",
+	QuestionGapReplyFormat:            "*Заполни пропуск* · %s\n\n%s\n\nПришли пропущенное слово или выражение в ответ на это сообщение.",
 	QuestionDescriptionReplyFormat:    "Угадай слово по описанию на языке %s:\n\n%s\n\n(ответь реплаем)",
 
 	MenuDeleteWord:                   "Отправь слово, которое хочешь удалить из словаря 🗑️",

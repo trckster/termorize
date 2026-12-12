@@ -149,112 +149,7 @@ func createCollectionPracticeTargetExercise(
 		return nil, err
 	}
 
-	exerciseType, options, err := selectCollectionPracticeExerciseType(optionsByType, excludeAudio, false)
-	if err != nil {
-		return nil, err
-	}
-	questionWord, language, answerLanguage, err := buildExerciseQuestionData(vocabulary, exerciseType)
-	if err != nil {
-		return nil, err
-	}
-	var description string
-	if isDescriptionExerciseType(exerciseType) {
-		descriptionWordID := vocabulary.Translation.Original.ID
-		translationWordID := vocabulary.Translation.Translation.ID
-		if isReversedExerciseType(exerciseType) {
-			descriptionWordID, translationWordID = translationWordID, descriptionWordID
-		}
-		generated, generationErr := GetOrCreateWordDescription(descriptionWordID, translationWordID)
-		if generationErr != nil {
-			exerciseType, options, err = selectCollectionPracticeExerciseType(optionsByType, excludeAudio, true)
-			if err != nil {
-				return nil, err
-			}
-			questionWord, language, answerLanguage, err = buildExerciseQuestionData(vocabulary, exerciseType)
-			if err != nil {
-				return nil, err
-			}
-		} else {
-			description = generated.Description
-			questionWord = ""
-			answerLanguage = language
-		}
-	}
-
-	now := time.Now().UTC()
-	collectionTitle := collection.Title
-	exercise := models.Exercise{
-		Type:                    exerciseType,
-		Status:                  enums.ExerciseStatusInProgress,
-		UserID:                  userID,
-		StartedAt:               &now,
-		PracticeCollectionID:    &collection.ID,
-		PracticeCollectionTitle: &collectionTitle,
-	}
-	showIgnoreLanguageSuggestion := false
-
-	err = db.DB.Transaction(func(tx *gorm.DB) error {
-		if isDescriptionExerciseType(exerciseType) {
-			eligible, eligibilityErr := lockDescriptionLanguageEligibility(
-				tx,
-				userID,
-				language,
-			)
-			if eligibilityErr != nil {
-				return eligibilityErr
-			}
-			if !eligible {
-				exerciseType, options, err = selectCollectionPracticeExerciseType(optionsByType, excludeAudio, true)
-				if err != nil {
-					return err
-				}
-				questionWord, language, answerLanguage, err = buildExerciseQuestionData(vocabulary, exerciseType)
-				if err != nil {
-					return err
-				}
-				description = ""
-			}
-		}
-
-		exercise.Type = exerciseType
-		exercise.Description = description
-		if err := tx.Create(&exercise).Error; err != nil {
-			return err
-		}
-
-		if err := createExerciseVocabularyLinks(tx, exercise.ID, vocabulary.ID, options); err != nil {
-			return err
-		}
-		showIgnoreLanguageSuggestion, err = reserveLanguageSuggestionForExerciseWithDB(tx, userID, exerciseType, language)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	resultOptions := collectExerciseOptionLabels(options)
-	if isCharacterExerciseType(exerciseType) {
-		resultOptions = ShuffledAnswerCharacters(options[0].AnswerWord)
-	}
-	var audioWordID *uuid.UUID
-	if isAudioExerciseType(exerciseType) {
-		wordID := vocabulary.Translation.Original.ID
-		if isReversedExerciseType(exerciseType) {
-			wordID = vocabulary.Translation.Translation.ID
-		}
-		audioWordID = &wordID
-	}
-	return &RandomExerciseResult{
-		ExerciseID:                   exercise.ID,
-		Type:                         exerciseType,
-		QuestionWord:                 questionWord,
-		Language:                     language,
-		AnswerLanguage:               answerLanguage,
-		AudioWordID:                  audioWordID,
-		Options:                      resultOptions,
-		Description:                  description,
-		ShowIgnoreLanguageSuggestion: showIgnoreLanguageSuggestion,
-	}, nil
+	return createWebExercise(userID, vocabulary, collection, optionsByType, nil, excludeAudio)
 }
 
 func buildCollectionPracticeOptionsByType(
@@ -288,14 +183,14 @@ func buildCollectionPracticeOptionsByType(
 			spokenLanguage = vocabulary.Translation.Translation.Language
 			audioType = enums.ExerciseTypeAudioReversed
 		}
-		if !ignoredAudioLanguageWithDB(db.DB, userID, spokenLanguage) {
+		if !containsLanguage(vocabulary.User.Settings.IgnoredAudioLanguages, spokenLanguage) {
 			optionsByType[audioType] = append([]exerciseChoiceCandidate(nil), options[:1]...)
 		}
 		descriptionType := enums.ExerciseTypeDescriptionDirect
 		if isReversedExerciseType(exerciseType) {
 			descriptionType = enums.ExerciseTypeDescriptionReversed
 		}
-		if descriptionLanguageEligibleWithDB(db.DB, userID, spokenLanguage) {
+		if descriptionLanguageEligible(vocabulary.User.Settings, spokenLanguage) {
 			optionsByType[descriptionType] = append([]exerciseChoiceCandidate(nil), options[:1]...)
 		}
 
@@ -314,6 +209,7 @@ func buildCollectionPracticeOptionsByType(
 		}
 	}
 
+	addGapCandidate(optionsByType, vocabulary)
 	return optionsByType, nil
 }
 
@@ -413,77 +309,6 @@ func getCollectionPracticeDistractors(
 	}
 
 	return options, nil
-}
-
-func selectCollectionPracticeExerciseType(
-	optionsByType map[enums.ExerciseType][]exerciseChoiceCandidate,
-	excludeAudio, excludeDescription bool,
-) (enums.ExerciseType, []exerciseChoiceCandidate, error) {
-	type exerciseTypeGroup struct {
-		weight int
-		types  []enums.ExerciseType
-	}
-
-	groups := []exerciseTypeGroup{
-		{weight: basicExerciseWeight, types: []enums.ExerciseType{
-			enums.ExerciseTypeBasicDirect,
-			enums.ExerciseTypeBasicReversed,
-		}},
-		{weight: choiceExerciseWeight, types: []enums.ExerciseType{
-			enums.ExerciseTypeChoiceDirect,
-			enums.ExerciseTypeChoiceReversed,
-		}},
-		{weight: characterExerciseWeight, types: []enums.ExerciseType{
-			enums.ExerciseTypeCharactersDirect,
-			enums.ExerciseTypeCharactersReversed,
-		}},
-	}
-	if !excludeAudio {
-		groups = append(groups, exerciseTypeGroup{weight: audioExerciseWeight, types: []enums.ExerciseType{
-			enums.ExerciseTypeAudioDirect,
-			enums.ExerciseTypeAudioReversed,
-		}})
-	}
-	if !excludeDescription {
-		groups = append(groups, exerciseTypeGroup{weight: descriptionExerciseWeight, types: []enums.ExerciseType{
-			enums.ExerciseTypeDescriptionDirect,
-			enums.ExerciseTypeDescriptionReversed,
-		}})
-	}
-
-	availableGroups := make([]exerciseTypeGroup, 0, len(groups))
-	totalWeight := 0
-	for _, group := range groups {
-		availableTypes := make([]enums.ExerciseType, 0, len(group.types))
-		for _, exerciseType := range group.types {
-			if isExerciseTypeAvailable(exerciseType, optionsByType[exerciseType]) {
-				availableTypes = append(availableTypes, exerciseType)
-			}
-		}
-		if len(availableTypes) == 0 {
-			continue
-		}
-
-		group.types = availableTypes
-		availableGroups = append(availableGroups, group)
-		totalWeight += group.weight
-	}
-	if len(availableGroups) == 0 {
-		return "", nil, errNoExerciseTypeAvailable
-	}
-
-	roll := rand.Intn(totalWeight)
-	selectedGroup := availableGroups[len(availableGroups)-1]
-	for _, group := range availableGroups {
-		if roll < group.weight {
-			selectedGroup = group
-			break
-		}
-		roll -= group.weight
-	}
-
-	exerciseType := selectedGroup.types[rand.Intn(len(selectedGroup.types))]
-	return exerciseType, append([]exerciseChoiceCandidate(nil), optionsByType[exerciseType]...), nil
 }
 
 func createCollectionPracticeMatchExercise(

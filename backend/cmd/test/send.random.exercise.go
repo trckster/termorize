@@ -20,7 +20,7 @@ import (
 )
 
 // Test helper: generates an exercise for the first found user and sends it to
-// Telegram immediately, mirroring the runner's send flow (see processDueExercises
+// Telegram immediately, mirroring the runner's send flow (see ProcessDueExercises
 // and processDueMatchExercises in src/runners/exercise.runner.go).
 //
 // Usage:
@@ -31,6 +31,7 @@ import (
 //	go run ./cmd/test/ choice     # choice exercise, random direction
 //	go run ./cmd/test/ characters # character exercise, random direction
 //	go run ./cmd/test/ audio      # audio exercise, random direction
+//	go run ./cmd/test/ gap        # Fill the Gap, answer mode based on mastery
 //	go run ./cmd/test/ description          # description exercise, random direction
 //	go run ./cmd/test/ description-direct   # direct description exercise
 //	go run ./cmd/test/ description-reversed # reversed description exercise
@@ -88,6 +89,8 @@ func main() {
 		sendCharacterExercise(user, texts)
 	case "audio":
 		sendAudioExercise(user, texts)
+	case "gap":
+		sendBasicOrChoiceExercise(user, texts, enums.ExerciseTypeGapChoice, enums.ExerciseTypeGapTyped)
 	case "description":
 		sendDescriptionExercise(user, texts,
 			enums.ExerciseTypeDescriptionDirect,
@@ -100,7 +103,7 @@ func main() {
 	case "repeat":
 		sendRepetitionExercise(user, texts)
 	default:
-		fatal("unknown mode", errors.New("supported modes: match, basic, choice, characters, audio, description, description-direct, description-reversed, repeat"))
+		fatal("unknown mode", errors.New("supported modes: match, basic, choice, characters, audio, gap, description, description-direct, description-reversed, repeat"))
 	}
 }
 
@@ -350,8 +353,6 @@ func sendRepetitionExercise(user models.User, texts telegram.BotTexts) {
 	)
 }
 
-// sendBasicOrChoiceExercise mirrors processDueExercises for an immediate
-// (in-progress) exercise restricted to the requested direct/reversed pair.
 func sendBasicOrChoiceExercise(user models.User, texts telegram.BotTexts, exerciseTypes ...enums.ExerciseType) {
 	result, err := services.CreateRandomExerciseOfTypes(user.ID, exerciseTypes...)
 	if err != nil {
@@ -361,7 +362,9 @@ func sendBasicOrChoiceExercise(user models.User, texts telegram.BotTexts, exerci
 	questionText := buildExerciseText(result, texts)
 
 	var messageID *int64
-	if isChoiceExerciseType(result.Type) {
+	if result.Type.IsGap() {
+		messageID, err = telegram.SendGapExerciseMessage(user.TelegramID, result.ExerciseID, result.QuestionWord, result.Language, result.Options, texts)
+	} else if isChoiceExerciseType(result.Type) {
 		options, optionsErr := services.GetExerciseAnswerOptions(result.ExerciseID, result.Type)
 		if optionsErr != nil {
 			fatal("failed to load exercise options", optionsErr)

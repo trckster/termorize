@@ -1,6 +1,7 @@
 package services
 
 import (
+	"slices"
 	"strings"
 	"termorize/src/data/db"
 	"termorize/src/enums"
@@ -47,6 +48,20 @@ func VerifyExerciseAnswer(exerciseID uuid.UUID, userID uint, answer string) (*Ve
 
 	normalizedAnswer := normalizeAnswer(answer)
 	normalizedExpectedAnswer := normalizeAnswer(expectedAnswer)
+	if exercise.Type.IsGap() {
+		state := exercise.GapState
+		if state == nil {
+			return nil, ErrExerciseNotInProgress
+		}
+		expectedAnswer = state.Answer
+		normalizedAnswer = normalizeGapAnswer(answer, state.Language)
+		normalizedExpectedAnswer = normalizeGapAnswer(expectedAnswer, state.Language)
+		if exercise.Type == enums.ExerciseTypeGapChoice && !slices.ContainsFunc(state.Options, func(option string) bool {
+			return normalizeGapAnswer(option, state.Language) == normalizedAnswer
+		}) {
+			return nil, ErrInvalidGapAnswer
+		}
+	}
 
 	var updated bool
 	var knowledge int
@@ -54,7 +69,7 @@ func VerifyExerciseAnswer(exerciseID uuid.UUID, userID uint, answer string) (*Ve
 	var resultType string
 	deltas := exerciseProgressDeltasForType(exercise.Type)
 
-	if isChoiceExerciseType(exercise.Type) {
+	if isChoiceExerciseType(exercise.Type) || exercise.Type == enums.ExerciseTypeGapChoice {
 		if normalizedAnswer == normalizedExpectedAnswer {
 			progressDelta = exerciseProgressDelta(exercise, deltas.Correct)
 			updated, knowledge, progressDelta, err = FinishExerciseWithProgressDelta(exerciseID, enums.ExerciseStatusCompleted, ExerciseVocabularyResultCorrect, ExerciseVocabularyResultReasonChoiceAnswer, progressDelta)
@@ -103,6 +118,13 @@ func VerifyExerciseAnswer(exerciseID uuid.UUID, userID uint, answer string) (*Ve
 		Knowledge:     knowledge,
 		ProgressDelta: progressDelta,
 	}
+	if exercise.Type.IsGap() {
+		feedback := &GapFeedback{Sentence: exercise.GapState.CompletedSentence(), Language: correctVocabulary.TranslationLanguage, AnswerTranslation: correctVocabulary.TranslationWord}
+		if exercise.GapState.Language == correctVocabulary.TranslationLanguage {
+			feedback.Language, feedback.AnswerTranslation = correctVocabulary.OriginalLanguage, correctVocabulary.OriginalWord
+		}
+		result.GapFeedback = feedback
+	}
 	if isDescriptionExerciseType(exercise.Type) {
 		AddDescriptionFeedback(exerciseID, userID, result)
 	}
@@ -129,6 +151,9 @@ func VerifyExerciseChoice(exerciseID uuid.UUID, userID uint, selectedVocabularyI
 		return nil, ErrExerciseVocabularyDeleted
 	}
 
+	if exercise.Type.IsGap() {
+		return nil, ErrInvalidGapAnswer
+	}
 	correctAnswer := exerciseAnswerWord(exercise.Type, correctVocabulary.OriginalWord, correctVocabulary.TranslationWord)
 
 	var updated bool
@@ -173,7 +198,7 @@ func exerciseProgressDelta(exercise *models.Exercise, regularDelta int) int {
 
 func exerciseProgressDeltasForType(exerciseType enums.ExerciseType) exerciseProgressDeltas {
 	switch exerciseType {
-	case enums.ExerciseTypeBasicDirect, enums.ExerciseTypeBasicReversed:
+	case enums.ExerciseTypeBasicDirect, enums.ExerciseTypeBasicReversed, enums.ExerciseTypeGapTyped:
 		return exerciseProgressDeltas{
 			Correct: ExerciseBasicCorrectProgressDelta,
 			Almost:  ExerciseBasicAlmostProgressDelta,
@@ -197,7 +222,7 @@ func exerciseProgressDeltasForType(exerciseType enums.ExerciseType) exerciseProg
 			Almost:  ExerciseCharacterAlmostProgressDelta,
 			Wrong:   ExerciseCharacterWrongProgressDelta,
 		}
-	case enums.ExerciseTypeChoiceDirect, enums.ExerciseTypeChoiceReversed:
+	case enums.ExerciseTypeChoiceDirect, enums.ExerciseTypeChoiceReversed, enums.ExerciseTypeGapChoice:
 		return exerciseProgressDeltas{
 			Correct: ExerciseChoiceCorrectProgressDelta,
 			Wrong:   ExerciseChoiceWrongProgressDelta,

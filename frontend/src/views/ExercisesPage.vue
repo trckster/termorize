@@ -80,6 +80,10 @@ const getTypeLabel = (type: string) => {
             return t.value.exerciseTypeDescriptionDirect
         case 'description/reversed':
             return t.value.exerciseTypeDescriptionReversed
+        case 'gap/choice':
+            return t.value.exerciseTypeGapChoice
+        case 'gap/typed':
+            return t.value.exerciseTypeGapTyped
         case 'match/pairs':
             return t.value.exerciseTypeMatchPairs
         default:
@@ -105,6 +109,8 @@ const getTypeBadgeClass = (type: string) => {
             return 'border-info/30 bg-info/10 text-info'
         case 'audio/reversed':
             return 'border-primary/30 bg-primary/10 text-primary'
+        case 'gap/choice':
+        case 'gap/typed':
         case 'description/direct':
         case 'description/reversed':
             return 'border-success/30 bg-success/10 text-success'

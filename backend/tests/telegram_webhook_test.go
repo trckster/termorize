@@ -1,17 +1,21 @@
 package tests
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"termorize/src/data/db"
 	"termorize/src/enums"
 	"termorize/src/integrations/telegram"
 	"termorize/src/models"
+	"termorize/src/runners"
 	"termorize/src/services"
 	"termorize/src/testkit"
 
@@ -2400,5 +2404,161 @@ func TestTelegramWebhookFailedAnswerDeliveryCanBeRetried(t *testing.T) {
 				assert.Equal(t, *link.KnowledgeAfter, *replayed.KnowledgeAfter)
 			})
 		}
+	}
+}
+
+func TestTelegramScheduledGapDeliveryAndWebhook(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		knowledge       int
+		mode            enums.ExerciseType
+		answer, verdict string
+		delta           int
+	}{
+		{"choice", 45, enums.ExerciseTypeGapChoice, "letter", "correct", 5},
+		{"wrong choice", 69, enums.ExerciseTypeGapChoice, "parcel", "wrong", -25},
+		{"typed", 70, enums.ExerciseTypeGapTyped, "LETTER", "correct", 15},
+		{"almost", 71, enums.ExerciseTypeGapTyped, "lettr", "almost", 5},
+		{"skip", 75, enums.ExerciseTypeGapTyped, "", "skipped", -15},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testkit.Truncate(t)
+			tg := testkit.MockTelegramAPI(t)
+			user := testkit.CreateUser(t, testkit.WithSettings(models.UserSettings{
+				SystemLanguage: enums.LanguageRu, MainLearningLanguage: enums.LanguageEn, TimeZone: "UTC",
+				IgnoredDescriptionLanguages: enums.AllLanguageValues(),
+				Telegram: models.UserTelegramSettings{BotEnabled: true, DailyQuestionsCount: 1,
+					DailyQuestionsSchedule: []models.UserTelegramQuestionsScheduleItem{{From: "08:00", To: "09:00"}}},
+			}))
+			v := exerciseSeedVocabulary(t, user.ID, "carta", "letter", enums.LanguageIt, enums.LanguageEn)
+			t.Cleanup(services.SetExerciseGroupRollForTest(func(total int) int { return total - 1 }))
+			require.Equal(t, 1, services.GenerateExercises(user, time.Now().UTC().AddDate(0, 0, -1)))
+			var scheduled models.Exercise
+			require.NoError(t, db.DB.Where("user_id = ?", user.ID).Take(&scheduled).Error)
+			require.Equal(t, enums.ExerciseTypeGapChoice, scheduled.Type)
+			exerciseSetTranslationKnowledge(t, v.ID, tc.knowledge)
+			mockGap(t, "I put the handwritten ___ in an envelope.", "parcel", "postage stamp", "postcard")
+			runners.ProcessDueExercises()
+			active := exerciseReload(t, scheduled.ID)
+			require.Equal(t, enums.ExerciseStatusInProgress, active.Status)
+			require.Equal(t, tc.mode, active.Type)
+			require.NotNil(t, active.TelegramMessageID)
+			require.NotNil(t, active.GapState)
+			messageID := *active.TelegramMessageID
+			require.Len(t, tg.RequestsFor("sendMessage"), 1)
+			var prompt struct {
+				ChatID    int64  `json:"chat_id"`
+				Text      string `json:"text"`
+				ParseMode string `json:"parse_mode"`
+				Markup    struct {
+					Rows [][]struct {
+						Label string `json:"text"`
+						Data  string `json:"callback_data"`
+					} `json:"inline_keyboard"`
+				} `json:"reply_markup"`
+			}
+			require.NoError(t, json.Unmarshal(tg.Requests()[0].Body, &prompt))
+			assert.Equal(t, user.TelegramID, prompt.ChatID)
+			assert.Equal(t, "Markdown", prompt.ParseMode)
+			assert.Contains(t, prompt.Text, "Заполни пропуск")
+			assert.Contains(t, prompt.Text, `I put the handwritten \_\_\_ in an envelope.`)
+			assert.NotContains(t, prompt.Text, "letter")
+			assert.NotContains(t, prompt.Text, "carta")
+			var labels []string
+			callbacks := map[string]string{}
+			for _, row := range prompt.Markup.Rows {
+				for _, button := range row {
+					assert.LessOrEqual(t, len(button.Data), 64)
+					labels = append(labels, button.Label)
+					callbacks[button.Label] = button.Data
+				}
+			}
+			reply := telegramPrivateMessage(user.TelegramID, tc.answer)
+			reply["message"].(map[string]any)["reply_to_message"] = map[string]any{"message_id": messageID, "text": prompt.Text, "chat": map[string]any{"id": user.TelegramID, "type": "private"}}
+			var callback string
+			if tc.mode == enums.ExerciseTypeGapChoice {
+				require.ElementsMatch(t, []string{"letter", "parcel", "postage stamp", "postcard"}, labels)
+				assert.Equal(t, active.GapState.Options, labels)
+				callback = callbacks[tc.answer]
+				testkit.RequireStatus(t, telegramUpdate(t, reply), http.StatusOK)
+				require.Len(t, tg.RequestsFor("sendMessage"), 2)
+				assert.Contains(t, string(tg.RequestsFor("sendMessage")[1].Body), telegram.GetBotTexts(enums.LanguageRu).ExerciseUseButtons)
+				assert.Nil(t, exerciseLink(t, scheduled.ID, v.ID).Result)
+			} else {
+				require.Len(t, labels, 1)
+				assert.Equal(t, "exercise:idk:"+scheduled.ID.String(), callbacks[labels[0]])
+				if tc.answer == "" {
+					callback = callbacks[labels[0]]
+				}
+			}
+			update := reply
+			if callback != "" {
+				update = exerciseResultCallback(user.TelegramID, messageID, "gap-result", strings.TrimPrefix(callback, "exercise:"))
+				update["callback_query"].(map[string]any)["message"].(map[string]any)["text"] = prompt.Text
+			}
+			for range 2 {
+				testkit.RequireStatus(t, telegramUpdate(t, update), http.StatusOK)
+			}
+			if callback != "" {
+				require.Len(t, tg.RequestsFor("answerCallbackQuery"), 2)
+				for _, ack := range tg.RequestsFor("answerCallbackQuery") {
+					assert.JSONEq(t, `{"callback_query_id":"gap-result"}`, string(ack.Body))
+				}
+				edits := tg.RequestsFor("editMessageText")
+				require.Len(t, edits, 2)
+				assertTelegramExerciseResultEdit(t, edits[0], user.TelegramID, messageID, tc.verdict)
+				assert.JSONEq(t, string(edits[0].Body), string(edits[1].Body))
+				assert.Contains(t, string(edits[0].Body), "I put the handwritten letter in an envelope.")
+			} else {
+				replies := tg.RequestsFor("sendMessage")
+				require.Len(t, replies, 3)
+				assertTelegramExerciseResultReply(t, replies[1], user.TelegramID, 10, tc.verdict)
+				assert.JSONEq(t, string(replies[1].Body), string(replies[2].Body))
+				assert.Contains(t, string(replies[1].Body), "I put the handwritten letter in an envelope.")
+				assert.Len(t, tg.RequestsFor("editMessageReplyMarkup"), 2)
+				assert.Empty(t, tg.RequestsFor("editMessageText"))
+			}
+			link := exerciseLink(t, scheduled.ID, v.ID)
+			require.NotNil(t, link.ProgressDelta)
+			assert.Equal(t, tc.delta, *link.ProgressDelta)
+			assert.Equal(t, tc.knowledge+tc.delta, collectionPracticeKnowledge(t, v.ID))
+		})
+	}
+}
+
+func TestTelegramGapDetectionTimeoutDoesNotBlockLaterDeliveries(t *testing.T) {
+	testkit.Truncate(t)
+	tg := testkit.MockTelegramAPI(t)
+	user, v := gapLearner(t)
+	pending := exerciseSeedExercise(t, user.ID, enums.ExerciseTypeGapChoice, enums.ExerciseStatusPending, v.ID)
+	scheduled := time.Now().UTC().Add(-time.Minute)
+	require.NoError(t, db.DB.Model(&pending).Update("scheduled_for", scheduled).Error)
+	other := testkit.CreateUser(t, testkit.WithSettings(models.UserSettings{Telegram: models.UserTelegramSettings{BotEnabled: true}}))
+	otherWord := exerciseSeedVocabulary(t, other.ID, "book", "libro", enums.LanguageEn, enums.LanguageIt)
+	later := exerciseSeedExercise(t, other.ID, enums.ExerciseTypeBasicDirect, enums.ExerciseStatusPending, otherWord.ID)
+	require.NoError(t, db.DB.Model(&later).Update("scheduled_for", scheduled.Add(time.Second)).Error)
+	mockGap(t, idiomGap, "bite the bullet", "cut corners", "hit the sack")
+	timedOut := false
+	testkit.MockGoogleTranslate(t, &testkit.FakeGoogleTranslate{DetectFunc: func(string) (string, error) {
+		timedOut = true
+		return "", context.DeadlineExceeded
+	}})
+	runners.ProcessDueExercises()
+	require.True(t, timedOut)
+	assert.Equal(t, enums.ExerciseStatusInProgress, exerciseReload(t, later.ID).Status)
+	fallback := exerciseReload(t, pending.ID)
+	assert.Equal(t, enums.ExerciseStatusPending, fallback.Status)
+	assert.Equal(t, enums.ExerciseTypeBasicReversed, fallback.Type)
+	assert.Nil(t, exerciseLink(t, pending.ID, v.ID).Result)
+	runners.ProcessDueExercises()
+	assert.Equal(t, enums.ExerciseStatusInProgress, exerciseReload(t, pending.ID).Status)
+	sent := tg.RequestsFor("sendMessage")
+	require.Len(t, sent, 2)
+	for i, recipient := range []int64{other.TelegramID, user.TelegramID} {
+		var msg struct {
+			ChatID int64 `json:"chat_id"`
+		}
+		require.NoError(t, json.Unmarshal(sent[i].Body, &msg))
+		assert.Equal(t, recipient, msg.ChatID)
 	}
 }

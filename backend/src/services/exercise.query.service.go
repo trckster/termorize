@@ -164,6 +164,10 @@ func GetExerciseStatistics(userID uint) (*ExerciseStatistics, error) {
 	return &statistics, nil
 }
 
+func showExerciseVocabulary(exercise models.Exercise) bool {
+	return !exercise.Type.IsGap() || (exercise.Status != enums.ExerciseStatusPending && exercise.Status != enums.ExerciseStatusInProgress)
+}
+
 func GetExercises(userID uint, page, pageSize int) (*ExerciseListResponse, error) {
 	if page <= 0 {
 		return nil, ErrInvalidPage
@@ -218,7 +222,7 @@ func GetExercises(userID uint, page, pageSize int) (*ExerciseListResponse, error
 			}
 		}
 
-		if vocabulary, ok := vocabularyByExerciseID[exerciseModel.ID]; ok {
+		if vocabulary, ok := vocabularyByExerciseID[exerciseModel.ID]; ok && showExerciseVocabulary(exerciseModel) {
 			exercise.Vocabulary = vocabulary
 			if len(vocabulary) > 0 {
 				legacyVocabulary := vocabulary[0]
@@ -280,7 +284,7 @@ func GetExercisesByIDs(userID uint, ids []uuid.UUID) ([]ExerciseListExercise, er
 			}
 		}
 
-		if vocabulary, ok := vocabularyByExerciseID[exercise.ID]; ok {
+		if vocabulary, ok := vocabularyByExerciseID[exercise.ID]; ok && showExerciseVocabulary(exercise) {
 			response.Vocabulary = vocabulary
 			if len(vocabulary) > 0 {
 				legacyVocabulary := vocabulary[0]

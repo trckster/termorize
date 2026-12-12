@@ -194,6 +194,7 @@ func IgnoreUserExercise(exerciseID uuid.UUID, userID uint) error {
 }
 
 func IgnoreDuePendingExercisesWithoutActiveVocabulary(now time.Time) error {
+	types := append(singleTargetExerciseTypes, enums.ExerciseTypeMatchPairs)
 	return db.DB.Transaction(func(tx *gorm.DB) error {
 		// Exercises are scheduled ahead of time. A word may reach mastery before
 		// delivery, including through another exercise on the website or in a match.
@@ -207,7 +208,7 @@ func IgnoreDuePendingExercisesWithoutActiveVocabulary(now time.Time) error {
 				FROM exercises AS e
 				WHERE e.deleted_at IS NULL
 					AND e.status = ?
-					AND e.type IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+					AND e.type IN ?
 					AND e.scheduled_for <= ?
 					AND (
 						(e.type <> ? AND NOT EXISTS (
@@ -234,17 +235,7 @@ func IgnoreDuePendingExercisesWithoutActiveVocabulary(now time.Time) error {
 				AND ve.result IS NULL
 		`,
 			enums.ExerciseStatusPending,
-			enums.ExerciseTypeBasicDirect,
-			enums.ExerciseTypeBasicReversed,
-			enums.ExerciseTypeChoiceDirect,
-			enums.ExerciseTypeChoiceReversed,
-			enums.ExerciseTypeCharactersDirect,
-			enums.ExerciseTypeCharactersReversed,
-			enums.ExerciseTypeAudioDirect,
-			enums.ExerciseTypeAudioReversed,
-			enums.ExerciseTypeDescriptionDirect,
-			enums.ExerciseTypeDescriptionReversed,
-			enums.ExerciseTypeMatchPairs,
+			types,
 			now,
 			enums.ExerciseTypeMatchPairs,
 			enums.ExerciseTypeMatchPairs,
@@ -261,7 +252,7 @@ func IgnoreDuePendingExercisesWithoutActiveVocabulary(now time.Time) error {
 			SET status = ?, finished_at = ?
 			WHERE e.deleted_at IS NULL
 				AND e.status = ?
-				AND e.type IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				AND e.type IN ?
 				AND e.scheduled_for <= ?
 				AND (
 					(e.type <> ? AND NOT EXISTS (
@@ -279,7 +270,7 @@ func IgnoreDuePendingExercisesWithoutActiveVocabulary(now time.Time) error {
 							AND ve.is_correct = true
 					) <> ?)
 				)
-		`, enums.ExerciseStatusIgnored, now, enums.ExerciseStatusPending, enums.ExerciseTypeBasicDirect, enums.ExerciseTypeBasicReversed, enums.ExerciseTypeChoiceDirect, enums.ExerciseTypeChoiceReversed, enums.ExerciseTypeCharactersDirect, enums.ExerciseTypeCharactersReversed, enums.ExerciseTypeAudioDirect, enums.ExerciseTypeAudioReversed, enums.ExerciseTypeDescriptionDirect, enums.ExerciseTypeDescriptionReversed, enums.ExerciseTypeMatchPairs, now, enums.ExerciseTypeMatchPairs, enums.ExerciseTypeMatchPairs, matchPairsVocabularyCount).Error
+		`, enums.ExerciseStatusIgnored, now, enums.ExerciseStatusPending, types, now, enums.ExerciseTypeMatchPairs, enums.ExerciseTypeMatchPairs, matchPairsVocabularyCount).Error
 	})
 }
 

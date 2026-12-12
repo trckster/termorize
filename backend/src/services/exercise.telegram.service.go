@@ -13,12 +13,22 @@ import (
 	"gorm.io/gorm"
 )
 
+var singleTargetExerciseTypes = []enums.ExerciseType{
+	enums.ExerciseTypeBasicDirect, enums.ExerciseTypeBasicReversed,
+	enums.ExerciseTypeChoiceDirect, enums.ExerciseTypeChoiceReversed,
+	enums.ExerciseTypeCharactersDirect, enums.ExerciseTypeCharactersReversed,
+	enums.ExerciseTypeAudioDirect, enums.ExerciseTypeAudioReversed,
+	enums.ExerciseTypeDescriptionDirect, enums.ExerciseTypeDescriptionReversed,
+	enums.ExerciseTypeGapChoice, enums.ExerciseTypeGapTyped,
+}
+
 func GetDuePendingExercises(now time.Time) ([]PendingExercise, error) {
 	var exercises []PendingExercise
 
 	err := db.DB.Raw(`
 		SELECT
 			e.id AS exercise_id,
+			v.id AS vocabulary_id,
 			e.type AS exercise_type,
 			e.is_known_vocabulary_repetition AS is_known_vocabulary_repetition,
 			e.user_id AS user_id,
@@ -42,7 +52,7 @@ func GetDuePendingExercises(now time.Time) ([]PendingExercise, error) {
 		WHERE e.deleted_at IS NULL
 			AND u.deleted_at IS NULL
 			AND e.status = ?
-			AND e.type IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			AND e.type IN ?
 			AND e.scheduled_for <= ?
 			AND u.settings->'telegram'->'bot_enabled' = ?
 			AND (e.is_known_vocabulary_repetition OR (
@@ -52,7 +62,7 @@ func GetDuePendingExercises(now time.Time) ([]PendingExercise, error) {
 				)
 			))
 		ORDER BY e.scheduled_for ASC, e.created_at ASC
-	`, enums.ExerciseStatusPending, enums.ExerciseTypeBasicDirect, enums.ExerciseTypeBasicReversed, enums.ExerciseTypeChoiceDirect, enums.ExerciseTypeChoiceReversed, enums.ExerciseTypeCharactersDirect, enums.ExerciseTypeCharactersReversed, enums.ExerciseTypeAudioDirect, enums.ExerciseTypeAudioReversed, enums.ExerciseTypeDescriptionDirect, enums.ExerciseTypeDescriptionReversed, now, true, enums.KnowledgeTypeTranslation).Scan(&exercises).Error
+	`, enums.ExerciseStatusPending, singleTargetExerciseTypes, now, true, enums.KnowledgeTypeTranslation).Scan(&exercises).Error
 
 	if err != nil {
 		return nil, err
@@ -227,12 +237,16 @@ func buildTelegramMessageExercise(exercise models.Exercise) (*TelegramMessageExe
 		return nil, err
 	}
 
-	options, err := GetExerciseAnswerOptions(exercise.ID, exercise.Type)
-	if err != nil {
-		return nil, err
+	var options []ExerciseOption
+	if !exercise.Type.IsGap() {
+		options, err = GetExerciseAnswerOptions(exercise.ID, exercise.Type)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	telegramExercise := TelegramMessageExercise{
+		GapState:     exercise.GapState,
 		ExerciseID:   exercise.ID,
 		ExerciseType: exercise.Type,
 		Status:       exercise.Status,

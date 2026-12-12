@@ -143,6 +143,11 @@ func VerifyExercise(c *gin.Context) {
 			return
 		}
 
+		if errors.Is(err, services.ErrInvalidGapAnswer) {
+			c.JSON(nethttp.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+
 		if errors.Is(err, services.ErrInvalidMatchPairResults) {
 			c.JSON(nethttp.StatusBadRequest, gin.H{"error": services.ErrInvalidMatchPairResults.Error()})
 			return
@@ -156,6 +161,7 @@ func VerifyExercise(c *gin.Context) {
 		"result":               result.Result,
 		"correct_answer":       result.CorrectAnswer,
 		"description_feedback": result.DescriptionFeedback,
+		"gap_feedback":         result.GapFeedback,
 		"knowledge":            result.Knowledge,
 		"progress_delta":       result.ProgressDelta,
 	})

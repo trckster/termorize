@@ -214,13 +214,9 @@ func getEligibleVocabularyIDs(userID uint, limit uint) ([]uuid.UUID, error) {
 	return getEligibleVocabularyIDsWithDB(db.DB, userID, limit)
 }
 
-func getEligibleVocabularyIDsWithDB(conn *gorm.DB, userID uint, limit uint) ([]uuid.UUID, error) {
-	limitAsInt := int(limit)
-	vocabularyIDs := make([]uuid.UUID, 0, limitAsInt)
-
-	err := conn.
+func eligibleVocabularyQuery(conn *gorm.DB, userID uint) *gorm.DB {
+	return conn.
 		Model(&models.Vocabulary{}).
-		Select("id").
 		Where("user_id = ?", userID).
 		Where("mastered_at IS NULL").
 		Where("deleted_at IS NULL").
@@ -228,7 +224,15 @@ func getEligibleVocabularyIDsWithDB(conn *gorm.DB, userID uint, limit uint) ([]u
 			SELECT 1
 			FROM jsonb_array_elements(progress) AS p
 			WHERE p->>'type' = ? AND (p->>'knowledge')::int < ?
-		)`, enums.KnowledgeTypeTranslation, 100).
+		)`, enums.KnowledgeTypeTranslation, 100)
+}
+
+func getEligibleVocabularyIDsWithDB(conn *gorm.DB, userID uint, limit uint) ([]uuid.UUID, error) {
+	limitAsInt := int(limit)
+	vocabularyIDs := make([]uuid.UUID, 0, limitAsInt)
+
+	err := eligibleVocabularyQuery(conn, userID).
+		Select("id").
 		Order("RANDOM()").
 		Limit(limitAsInt).
 		Pluck("id", &vocabularyIDs).Error
@@ -346,7 +350,7 @@ func replacePendingExerciseVocabulary(tx *gorm.DB, exercise models.Exercise) (bo
 		}
 		if err := tx.Model(&exercise).Updates(map[string]any{
 			"type": exerciseType, "description": "", "description_translation": "",
-			"match_state": nil, "character_state": nil,
+			"match_state": nil, "character_state": nil, "gap_state": nil,
 		}).Error; err != nil {
 			return false, err
 		}

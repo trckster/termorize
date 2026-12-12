@@ -95,6 +95,22 @@ async function setup(page: Page, exercise: RandomExercise, locale = 'en') {
         }
         if (path.endsWith('/verify')) {
             calls.answers.push(route.request().postDataJSON().answer)
+            if (exercise.type.startsWith('gap/')) {
+                const correct = calls.answers.at(-1) === 'break the ice'
+                return route.fulfill({
+                    json: {
+                        result: correct ? 'correct' : 'wrong',
+                        correct_answer: 'break the ice',
+                        knowledge: 65,
+                        progress_delta: correct ? 15 : -25,
+                        gap_feedback: {
+                            sentence: exercise.question_word.replace('___', 'break the ice'),
+                            language: 'it',
+                            answer_translation: 'rompere il ghiaccio',
+                        },
+                    },
+                })
+            }
             return route.fulfill({
                 json: { result: 'correct', correct_answer: 'una foresta', knowledge: 0.5, progress_delta: 1 },
             })
@@ -351,6 +367,62 @@ test('audio shortcut ignores loading and can retry a failed audio request', asyn
     await expect(audio).toHaveAttribute('aria-pressed', 'true')
     expect(requests).toBe(2)
     expect(calls.answers).toEqual([])
+})
+
+const gapExercise: RandomExercise = {
+    exercise_id: 'gap',
+    type: 'gap/choice',
+    question_word: 'Everyone was tense at the meeting, so Alex told a joke to ___.',
+    language: 'en',
+    answer_language: 'en',
+    show_ignore_language_suggestion: false,
+    options: ['break the ice', 'bite the bullet', 'cut corners', 'hit the sack'],
+}
+const completedGap = gapExercise.question_word.replace('___', 'break the ice')
+
+test('Fill the Gap shows four choices, accepts a shortcut and keeps the correction visible', async ({ page }) => {
+    const calls = await setup(page, gapExercise)
+    await page.goto('/quiz')
+    const choices = page.getByRole('group', { name: 'Choose the missing word or expression.' }).getByRole('button')
+    await expect(choices).toHaveCount(4)
+    await expect(page.getByText(gapExercise.question_word)).toBeVisible()
+    await expect(page.getByRole('textbox')).toHaveCount(0)
+    await page.keyboard.press('2')
+    await expect(page.getByText('Wrong', { exact: true })).toBeVisible()
+    expect(calls.answers).toEqual(['bite the bullet'])
+    await expect(page.getByText('rompere il ghiaccio', { exact: false })).toBeVisible()
+    await page.reload()
+    await page.getByText(completedGap).click()
+    expect(calls.questions).toBe(1)
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await expect(choices).toHaveCount(4)
+    await choices.first().click()
+    await expect(page.getByText('Correct!', { exact: true })).toBeVisible()
+    expect(calls.answers).toEqual(['bite the bullet', 'break the ice'])
+})
+
+test('Fill the Gap accepts a typed reply in mobile collection practice without exposing the answer', async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 375, height: 720 })
+    const calls = await setup(page, { ...gapExercise, type: 'gap/typed', options: [] }, 'ru')
+    await page.goto('/collections/demo/practice')
+    await expect(page.getByText('Введите пропущенное слово или выражение.')).toBeVisible()
+    await expect(page.getByText(gapExercise.question_word)).toBeVisible()
+    await expect(page.getByText('break the ice')).toHaveCount(0)
+    const input = page.getByRole('textbox')
+    await expect(input).toBeFocused()
+    await expect(input).toHaveAttribute('lang', 'en')
+    await input.fill('break the')
+    await page.reload()
+    await expect(input).toHaveValue('break the')
+    expect(calls.questions).toBe(1)
+    await input.fill('break the ice')
+    await input.press('Enter')
+    await expect(page.getByText('Правильно!', { exact: true })).toBeVisible()
+    await expect(page.getByText(completedGap)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Продолжить' })).toBeVisible()
+    expect(calls.answers).toEqual(['break the ice'])
 })
 
 test('quiz progress stays steady while the next question loads and the label rotates', async ({ page }) => {
