@@ -79,6 +79,10 @@ func RandomExercise(c *gin.Context) {
 		result, err = services.CreateRandomExercise(userID)
 	}
 	if err != nil {
+		if errors.Is(err, services.ErrNoExerciseTypeAvailable) {
+			c.JSON(nethttp.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+			return
+		}
 		if errors.Is(err, services.ErrNoVocabularyForExercise) {
 			c.JSON(nethttp.StatusUnprocessableEntity, gin.H{"error": services.ErrNoVocabularyForExercise.Error()})
 			return

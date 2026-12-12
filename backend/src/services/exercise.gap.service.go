@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math/rand"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -223,6 +224,21 @@ func validGapContent(word *models.Word, gap *openrouter.GeneratedGap) bool {
 	return true
 }
 
+func replaceUnavailableGap(tx, pending *gorm.DB, exercise PendingExercise) error {
+	var stored models.Exercise
+	if err := pending.Take(&stored).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	result := pending.Delete(&models.Exercise{})
+	if result.Error != nil || result.RowsAffected == 0 || stored.ScheduledFor == nil {
+		return result.Error
+	}
+	_, err := createReplacementPendingExerciseWithoutDescription(tx, exercise.UserID, *stored.ScheduledFor)
+	return err
+}
+
 func PreparePendingGap(exercise PendingExercise) (*models.GapState, error) {
 	vocabulary, err := loadExerciseVocabulary(exercise.VocabularyID)
 	if err != nil {
@@ -270,10 +286,13 @@ func PreparePendingGap(exercise PendingExercise) (*models.GapState, error) {
 			if err != nil {
 				logger.L().Warnw("replacing unavailable gap exercise", "exercise_id", exercise.ExerciseID, "error", err)
 			}
+			if !slices.Contains(vocabulary.User.Settings.TelegramExerciseTypes, fallback) {
+				return replaceUnavailableGap(tx, pending, exercise)
+			}
 			return pending.Updates(map[string]any{"type": fallback, "gap_state": nil}).Error
 		}
 		current, err := refreshExerciseTarget(tx, vocabulary, nil)
-		if errors.Is(err, errNoExerciseTypeAvailable) {
+		if errors.Is(err, ErrNoExerciseTypeAvailable) {
 			return nil
 		}
 		if err != nil {
@@ -283,6 +302,9 @@ func PreparePendingGap(exercise PendingExercise) (*models.GapState, error) {
 			return nil
 		}
 		mode := gapMode(current.Progress)
+		if !slices.Contains(current.User.Settings.TelegramExerciseTypes, mode) {
+			return replaceUnavailableGap(tx, pending, exercise)
+		}
 		if prepared == nil {
 			prepared = newGapState(gap, word, mode)
 		} else if mode != exercise.ExerciseType {

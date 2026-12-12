@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { exerciseLabels, type ExerciseType } from '@/lib/exerciseTypes'
 import { onMounted, ref } from 'vue'
 import { ChevronDown } from '@lucide/vue'
 import { exercisesApi, type Exercise } from '@/api/exercises.ts'
@@ -59,36 +60,8 @@ const getStatusBadgeClass = (status: string) => {
 }
 
 const getTypeLabel = (type: string) => {
-    switch (type) {
-        case 'basic/direct':
-            return t.value.exerciseTypeBasicDirect
-        case 'basic/reversed':
-            return t.value.exerciseTypeBasicReversed
-        case 'choice/direct':
-            return t.value.exerciseTypeChoiceDirect
-        case 'choice/reversed':
-            return t.value.exerciseTypeChoiceReversed
-        case 'characters/direct':
-            return t.value.exerciseTypeCharactersDirect
-        case 'characters/reversed':
-            return t.value.exerciseTypeCharactersReversed
-        case 'audio/direct':
-            return t.value.exerciseTypeAudioDirect
-        case 'audio/reversed':
-            return t.value.exerciseTypeAudioReversed
-        case 'description/direct':
-            return t.value.exerciseTypeDescriptionDirect
-        case 'description/reversed':
-            return t.value.exerciseTypeDescriptionReversed
-        case 'gap/choice':
-            return t.value.exerciseTypeGapChoice
-        case 'gap/typed':
-            return t.value.exerciseTypeGapTyped
-        case 'match/pairs':
-            return t.value.exerciseTypeMatchPairs
-        default:
-            return type
-    }
+    const key = exerciseLabels[type as ExerciseType]
+    return key ? t.value[key] : type
 }
 
 const getTypeBadgeClass = (type: string) => {

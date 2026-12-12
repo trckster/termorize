@@ -82,6 +82,12 @@ func UpdateUserSettings(userID uint, settings models.UserSettings) (*models.User
 		wasDailyQuestionsEnabled := user.Settings.Telegram.DailyQuestionsEnabled
 		previousIgnoredAudioLanguages := append([]enums.Language(nil), user.Settings.IgnoredAudioLanguages...)
 		previousIgnoredDescriptionLanguages := append([]enums.Language(nil), user.Settings.IgnoredDescriptionLanguages...)
+		if settings.QuizExerciseTypes == nil {
+			settings.QuizExerciseTypes = user.Settings.QuizExerciseTypes
+		}
+		if settings.TelegramExerciseTypes == nil {
+			settings.TelegramExerciseTypes = user.Settings.TelegramExerciseTypes
+		}
 		settings.Telegram.BotEnabled = user.Settings.Telegram.BotEnabled
 		settings = settings.WithDefaults()
 		newlyIgnoredLanguages := newlyIgnoredAudioLanguages(previousIgnoredAudioLanguages, settings.IgnoredAudioLanguages)
@@ -101,6 +107,9 @@ func UpdateUserSettings(userID uint, settings models.UserSettings) (*models.User
 				return err
 			}
 		} else {
+			if err := replaceDisabledTelegramExercises(tx, user.ID, settings.TelegramExerciseTypes); err != nil {
+				return err
+			}
 			if err := replacePendingAudioExercisesForLanguages(tx, user.ID, newlyIgnoredLanguages); err != nil {
 				return err
 			}

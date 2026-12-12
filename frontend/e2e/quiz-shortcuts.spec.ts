@@ -29,7 +29,7 @@ const matchCards: ExerciseMatchCard[] = pairs.flatMap((words, index) =>
 )
 const matchExercise: RandomExercise = { ...audioExercise, type: 'match/pairs', cards: matchCards }
 
-async function setup(page: Page, exercise: RandomExercise, locale = 'en') {
+async function setup(page: Page, exercise: RandomExercise, locale = 'en', quizTypes?: string[]) {
     const calls = {
         questions: 0,
         ignores: 0,
@@ -44,6 +44,7 @@ async function setup(page: Page, exercise: RandomExercise, locale = 'en') {
         guest_expires_at: null,
         settings: {
             system_language: locale,
+            quiz_exercise_types: quizTypes,
             translation_source_language: 'en',
             translation_target_language: 'it',
             ignored_audio_languages: [],
@@ -504,4 +505,18 @@ test('reload keeps chosen letters and advances from feedback only once', async (
     await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '20')
     expect(calls.answers).toEqual(['bac'])
     expect(calls.questions).toBe(2)
+})
+
+test('matching as the only enabled type advances collection practice', async ({ page }) => {
+    const calls = await setup(page, matchExercise, 'en', ['match/pairs'])
+    calls.status = 'completed'
+    await page.goto('/collections/demo/practice')
+    await expect(page.getByText('1 / 1', { exact: true })).toBeVisible()
+    for (const key of 'zauplhkfvs') {
+        await page.locator('main').dispatchEvent('keydown', { key, code: 'Key' + key.toUpperCase() })
+    }
+    await expect.poll(() => calls.matches.length).toBe(1)
+    await expect(page.getByRole('button', { name: 'Practice again' })).toBeVisible()
+    await expect(page.getByText('1 / 1', { exact: true })).toBeVisible()
+    expect(calls.questions).toBe(1)
 })

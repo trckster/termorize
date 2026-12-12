@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"math/rand"
+	"slices"
 	"strings"
 	"termorize/src/data/db"
 	"termorize/src/enums"
@@ -103,7 +104,8 @@ func CreateCollectionPracticeExerciseWithOptions(
 		return nil, err
 	}
 
-	if matching {
+	enabled := targetVocabulary.User.Settings.QuizExerciseTypes
+	if slices.Contains(enabled, enums.ExerciseTypeMatchPairs) && (matching || len(enabled) == 1) {
 		result, matchErr := createCollectionPracticeMatchExercise(
 			userID,
 			collection,
@@ -113,7 +115,7 @@ func CreateCollectionPracticeExerciseWithOptions(
 		if matchErr == nil {
 			return result, nil
 		}
-		if !errors.Is(matchErr, errNoExerciseTypeAvailable) {
+		if !errors.Is(matchErr, ErrNoExerciseTypeAvailable) {
 			return nil, matchErr
 		}
 	}
@@ -375,7 +377,7 @@ func createCollectionPracticeMatchExercise(
 		}
 	}
 	if len(options) != matchPairsVocabularyCount {
-		return nil, errNoExerciseTypeAvailable
+		return nil, ErrNoExerciseTypeAvailable
 	}
 
 	now := time.Now().UTC()

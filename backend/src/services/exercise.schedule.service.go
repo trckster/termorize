@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"math/rand"
+	"slices"
 	"termorize/src/data/db"
 	"termorize/src/enums"
 	"termorize/src/logger"
@@ -95,7 +96,7 @@ func GenerateExercises(user models.User, targetDate time.Time) int {
 		exerciseScheduleTime := targetMidnight.Add(time.Duration(realOffsetInMinutes) * time.Minute).UTC()
 
 		if err := generateExercise(user.ID, vocabularyID, exerciseScheduleTime, true); err != nil {
-			if errors.Is(err, errNoExerciseTypeAvailable) {
+			if errors.Is(err, ErrNoExerciseTypeAvailable) {
 				continue
 			}
 
@@ -145,6 +146,12 @@ func CreatePendingKnownVocabularyRepetition(userID uint, when time.Time) (uuid.U
 	exerciseTypes := []enums.ExerciseType{
 		enums.ExerciseTypeBasicDirect,
 		enums.ExerciseTypeBasicReversed,
+	}
+	exerciseTypes = slices.DeleteFunc(exerciseTypes, func(kind enums.ExerciseType) bool {
+		return !slices.Contains(vocabulary.User.Settings.TelegramExerciseTypes, kind)
+	})
+	if len(exerciseTypes) == 0 {
+		return uuid.Nil, ErrNoVocabularyForExercise
 	}
 	exerciseType := exerciseTypes[rand.Intn(len(exerciseTypes))]
 
@@ -284,6 +291,28 @@ func generateExerciseWithDBConfig(conn *gorm.DB, userID uint, vocabularyID uuid.
 	return createExerciseVocabularyLinks(conn, exercise.ID, correctVocabularyID, options)
 }
 
+func replaceDisabledTelegramExercises(tx *gorm.DB, userID uint, enabled []enums.ExerciseType) error {
+	if len(enabled) == len(enums.AllExerciseTypes()) {
+		return nil
+	}
+	var pending []models.Exercise
+	if err := tx.Where("user_id = ? AND status = ? AND type NOT IN ?", userID, enums.ExerciseStatusPending, enabled).Find(&pending).Error; err != nil {
+		return err
+	}
+	for _, exercise := range pending {
+		result := tx.Where("status = ?", enums.ExerciseStatusPending).Delete(&exercise)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected > 0 && exercise.ScheduledFor != nil && !exercise.IsKnownVocabularyRepetition {
+			if _, err := createReplacementPendingExercise(tx, userID, *exercise.ScheduledFor); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func createReplacementPendingExercise(tx *gorm.DB, userID uint, when time.Time) (bool, error) {
 	return createReplacementPendingExerciseWithConfig(tx, userID, when, false, false)
 }
@@ -304,7 +333,7 @@ func createReplacementPendingExerciseWithConfig(tx *gorm.DB, userID uint, when t
 
 	for _, vocabularyID := range vocabularyIDs {
 		err := generateExerciseWithDBConfig(tx, userID, vocabularyID, when, true, excludeAudio, excludeDescription)
-		if errors.Is(err, errNoExerciseTypeAvailable) {
+		if errors.Is(err, ErrNoExerciseTypeAvailable) {
 			continue
 		}
 		if err != nil {
@@ -334,10 +363,10 @@ func replacePendingExerciseVocabulary(tx *gorm.DB, exercise models.Exercise) (bo
 		}
 		exerciseType := exercise.Type
 		options := availableTypes[exerciseType]
-		if !isExerciseTypeAvailable(exerciseType, options) {
+		if !slices.Contains(vocabulary.User.Settings.TelegramExerciseTypes, exerciseType) || !isExerciseTypeAvailable(exerciseType, options) {
 			// A matching or choice exercise may no longer have enough options.
 			exerciseType, options, err = selectExerciseTypeAndOptionsWithDB(tx, exercise.UserID, vocabulary, true)
-			if errors.Is(err, errNoExerciseTypeAvailable) {
+			if errors.Is(err, ErrNoExerciseTypeAvailable) {
 				continue
 			}
 			if err != nil {
@@ -406,7 +435,7 @@ func CreatePendingCharacterExercise(userID uint, when time.Time) (*RandomExercis
 		answerWord = vocabulary.Translation.Original.Word
 	}
 	if len(AnswerCharacters(answerWord)) == 0 {
-		return nil, errNoExerciseTypeAvailable
+		return nil, ErrNoExerciseTypeAvailable
 	}
 
 	exercise := models.Exercise{
@@ -445,7 +474,7 @@ func generateMatchPairsExercise(userID uint, when time.Time) (uuid.UUID, error) 
 		return uuid.Nil, err
 	}
 	if len(seedIDs) == 0 {
-		return uuid.Nil, errNoExerciseTypeAvailable
+		return uuid.Nil, ErrNoExerciseTypeAvailable
 	}
 
 	seedVocabulary, err := loadExerciseVocabulary(seedIDs[0])
@@ -458,7 +487,7 @@ func generateMatchPairsExercise(userID uint, when time.Time) (uuid.UUID, error) 
 		return uuid.Nil, err
 	}
 	if len(options) != matchPairsVocabularyCount {
-		return uuid.Nil, errNoExerciseTypeAvailable
+		return uuid.Nil, ErrNoExerciseTypeAvailable
 	}
 
 	exercise := models.Exercise{

@@ -17,7 +17,7 @@ var (
 	ErrExerciseVocabularyDeleted = errors.New("exercise vocabulary was deleted")
 	ErrInvalidMatchPairResults   = errors.New("invalid match pair results")
 	ErrInvalidCharacterResults   = errors.New("invalid character exercise results")
-	errNoExerciseTypeAvailable   = errors.New("no exercise type available")
+	ErrNoExerciseTypeAvailable   = errors.New("no exercise type available")
 )
 
 const (

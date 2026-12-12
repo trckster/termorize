@@ -300,6 +300,11 @@ const en = {
     settingsIgnoredDescriptionLanguagesNote: 'Description exercises will not generate clues in the selected languages.',
 
     // Settings - Telegram section
+    settingsExerciseTypes: 'Exercise types',
+    settingsExerciseHint: 'Select at least one exercise type for each section.',
+    settingsExerciseBot: 'Telegram bot',
+    settingsExerciseQuiz: 'Online quiz',
+    quizNoExerciseTypes: 'No exercises are available for this selection. Enable more exercise types in Settings.',
     settingsTelegramTitle: 'Telegram',
     settingsTelegramDescription: 'Bot and notification controls for your Telegram account.',
     settingsTelegramEnableBotNote: 'To enable Telegram bot, send him any message:',
@@ -900,6 +905,11 @@ const ru: typeof en = {
     settingsIgnoredDescriptionLanguagesNote: 'Для выбранных языков упражнения с описанием создаваться не будут.',
 
     // Settings - Telegram section
+    settingsExerciseTypes: 'Типы заданий',
+    settingsExerciseHint: 'Выберите хотя бы один тип задания в каждой секции.',
+    settingsExerciseBot: 'Telegram-бот',
+    settingsExerciseQuiz: 'Онлайн-квиз',
+    quizNoExerciseTypes: 'Для выбранных типов нет доступных заданий. Включите другие типы в настройках.',
     settingsTelegramTitle: 'Telegram',
     settingsTelegramDescription: 'Управление ботом и уведомлениями для вашего Telegram аккаунта.',
     settingsTelegramEnableBotNote: 'Чтобы включить Telegram бота, отправьте ему любое сообщение:',
