@@ -60,7 +60,7 @@ test('landing waits for a tap, consumes each prompt once and hides the action on
     await install(page).click()
     await expect(page.locator('body')).toHaveAttribute('data-prompts', '1')
     await install(page).click()
-    await expect(page.getByText(/Open this page in Chrome/)).toBeVisible()
+    await expect(page.getByText(/Install and create shortcut/)).toBeVisible()
     expect(await offerInstall(page, 'accepted')).toBe(true)
     await install(page).click()
     await expect(page.locator('body')).toHaveAttribute('data-prompts', '2')
@@ -73,13 +73,75 @@ test('a failed install prompt opens Android instructions that can be collapsed',
     await expect(install(page)).toBeVisible()
     await offerInstall(page, 'failed')
     await install(page).click()
-    const instructions = page.getByText(/Open this page in Chrome/)
+    const instructions = page.getByText(/Install and create shortcut/)
     await expect(instructions).toBeVisible()
     await expect(install(page)).toHaveAttribute('aria-expanded', 'true')
     await install(page).click()
     await expect(instructions).toBeHidden()
     await expect(install(page)).toHaveAttribute('aria-expanded', 'false')
 })
+
+const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15'
+for (const browser of ['Version/18.0', 'CriOS/133.0', 'FxiOS/135.0']) {
+    test.describe(`iPhone ${browser}`, () => {
+        test.use({ userAgent: `${iphone} ${browser} Mobile/15E148 Safari/604.1` })
+
+        test('shows Share first and keeps troubleshooting optional', async ({ page }) => {
+            await setup(page)
+            await page.goto('/')
+            await install(page).click()
+            const steps = page.locator('.install-steps')
+            await expect(steps.getByRole('listitem')).toHaveText([/Share/, /Add to Home Screen/, /Open as Web App/])
+            await expect(steps).not.toContainText(/Safari|Chrome/)
+            const fallback = page.getByText(/try Safari/)
+            await expect(fallback).toBeHidden()
+            await page.getByText('Can’t find the option?').click()
+            await expect(fallback).toBeVisible()
+            await install(page).click()
+            await expect(steps).toBeHidden()
+        })
+    })
+}
+
+test.describe('Russian device with an English account', () => {
+    test.use({ userAgent: iphone, locale: 'ru-RU', viewport: { width: 320, height: 700 } })
+
+    test('uses the phone language before sign-in and the account language in Settings', async ({ page }) => {
+        await setup(page)
+        await page.goto('/')
+        await page.getByRole('button', { name: 'Установить Termorize' }).click()
+        await expect(page.getByText(/Нажмите «Поделиться»/)).toBeVisible()
+        await page.getByText('Нет такого пункта?').click()
+        await expect(page.getByText(/Редактировать действия/)).toBeVisible()
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+        await setup(page, true)
+        await page.goto('/settings')
+        await install(page).click()
+        await expect(page.getByText(/Add to Home Screen/)).toBeVisible()
+    })
+})
+
+for (const [browser, token, instruction] of [
+    ['Firefox', 'Gecko/133.0 Firefox/133.0', 'Add automatically'],
+    ['Samsung Internet', 'SamsungBrowser/27.0 Chrome/133.0.0.0 Mobile Safari/537.36', 'Add page to'],
+    ['Edge', 'Chrome/133.0.0.0 Mobile Safari/537.36 EdgA/133.0', 'Open the browser menu'],
+]) {
+    test.describe(`Android ${browser}`, () => {
+        test.use({ userAgent: `Mozilla/5.0 (Linux; Android 15) ${token}` })
+
+        test('offers the local menu and prefers a browser prompt when available', async ({ page }) => {
+            await setup(page, true)
+            await page.goto('/settings')
+            await install(page).click()
+            await expect(page.locator('.install-steps')).toContainText(instruction)
+            await expect(page.locator('.install-steps')).not.toContainText(/Chrome|Safari/)
+            await offerInstall(page, 'accepted')
+            await install(page).click()
+            await expect(page.locator('body')).toHaveAttribute('data-prompts', '1')
+            await expect(install(page)).toHaveCount(0)
+        })
+    })
+}
 
 test.describe('desktop', () => {
     test.use({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/133.0.0.0 Safari/537.36' })
