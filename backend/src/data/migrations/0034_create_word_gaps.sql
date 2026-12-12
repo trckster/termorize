@@ -1,4 +1,4 @@
-CREATE TABLE word_gaps (
+CREATE TABLE IF NOT EXISTS word_gaps (
     word_id UUID NOT NULL REFERENCES words(id) ON DELETE CASCADE,
     translation_word_id UUID NOT NULL REFERENCES words(id) ON DELETE CASCADE,
     model TEXT NOT NULL,
@@ -8,4 +8,4 @@ CREATE TABLE word_gaps (
     PRIMARY KEY (word_id, translation_word_id)
 );
 
-ALTER TABLE exercises ADD COLUMN gap_state JSONB;
+ALTER TABLE exercises ADD COLUMN IF NOT EXISTS gap_state JSONB;
