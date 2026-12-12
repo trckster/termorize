@@ -41,9 +41,13 @@ describe('isTranslationFieldSwitchShortcut', () => {
 })
 
 describe('getLanguageChangeDirection', () => {
-    it('updates the text on the side whose language changed', () => {
-        assert.equal(getLanguageChangeDirection('source'), 'target-to-source')
-        assert.equal(getLanguageChangeDirection('target'), 'source-to-target')
+    it('keeps the original text and refreshes the translation when either language changes', () => {
+        assert.equal(getLanguageChangeDirection('source', 'Gift'), 'source-to-target')
+        assert.equal(getLanguageChangeDirection('target', 'Gift'), 'source-to-target')
+    })
+
+    it('can still translate back into an empty source field when its language changes', () => {
+        assert.equal(getLanguageChangeDirection('source', '  '), 'target-to-source')
     })
 })
 
