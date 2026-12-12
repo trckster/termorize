@@ -110,18 +110,23 @@ func createRandomExerciseForVocabulary(userID uint, vocabularyID uuid.UUID, requ
 
 // Generation can outlast a settings change, deletion or another answer. Only
 // lock the refreshed target once the network calls have finished.
-func refreshExerciseTarget(tx *gorm.DB, vocabulary *models.Vocabulary, collection bool) (*models.Vocabulary, error) {
+func refreshExerciseTarget(tx *gorm.DB, vocabulary *models.Vocabulary, collectionID *uuid.UUID) (*models.Vocabulary, error) {
 	query := eligibleVocabularyQuery(tx, vocabulary.UserID)
-	if collection {
-		query = tx.Model(&models.Vocabulary{}).Where("user_id = ? AND deleted_at IS NULL", vocabulary.UserID)
+	if collectionID != nil {
+		if _, err := getAccessibleCollection(tx, vocabulary.UserID, *collectionID); err != nil {
+			return nil, err
+		}
+		query = tx.Model(&models.Vocabulary{}).
+			Joins("JOIN collection_translations ct ON ct.translation_id = vocabulary.translation_id AND ct.collection_id = ?", *collectionID).
+			Where("user_id = ? AND deleted_at IS NULL", vocabulary.UserID)
 	}
 	var current models.Vocabulary
 	err := query.Clauses(clause.Locking{Strength: "SHARE"}).
 		Select("id", "user_id", "progress").
 		Preload("User", func(tx *gorm.DB) *gorm.DB { return tx.Select("id", "settings") }).
-		Where("id = ? AND translation_id = ?", vocabulary.ID, vocabulary.TranslationID).Take(&current).Error
+		Where("vocabulary.id = ? AND vocabulary.translation_id = ?", vocabulary.ID, vocabulary.TranslationID).Take(&current).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && current.User == nil) {
-		if collection {
+		if collectionID != nil {
 			return nil, ErrCollectionPracticeVocabularyUnavailable
 		}
 		return nil, errNoExerciseTypeAvailable
@@ -187,7 +192,7 @@ func createWebExercise(
 	err = db.DB.Transaction(func(tx *gorm.DB) error {
 		needsFallback := generationFailed
 		if exerciseType.IsGap() || generationFailed {
-			current, refreshErr := refreshExerciseTarget(tx, vocabulary, collection != nil)
+			current, refreshErr := refreshExerciseTarget(tx, vocabulary, exercise.PracticeCollectionID)
 			if refreshErr != nil {
 				return refreshErr
 			}

@@ -198,7 +198,7 @@ func PreparePendingGap(exercise PendingExercise) (*models.GapState, error) {
 		}
 		return nil, pending.Updates(map[string]any{"type": fallback, "gap_state": nil}).Error
 	}
-	current, err := refreshExerciseTarget(db.DB, vocabulary, false)
+	current, err := refreshExerciseTarget(db.DB, vocabulary, nil)
 	if errors.Is(err, errNoExerciseTypeAvailable) {
 		return nil, nil
 	}

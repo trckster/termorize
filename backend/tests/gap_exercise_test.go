@@ -305,7 +305,7 @@ func TestFailedGapGenerationRechecksVocabularyBeforeFallback(t *testing.T) {
 		{"mastered", false, false, http.StatusUnprocessableEntity},
 		{"deleted", false, true, http.StatusUnprocessableEntity},
 		{"mastered in collection", true, false, http.StatusOK},
-		{"deleted from collection", true, true, http.StatusConflict},
+		{"vocabulary deleted during collection practice", true, true, http.StatusConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			testkit.Truncate(t)
@@ -342,6 +342,42 @@ func TestFailedGapGenerationRechecksVocabularyBeforeFallback(t *testing.T) {
 			if !tc.deleted {
 				assert.Contains(t, rec.Body.String(), services.ErrAllVocabularyMastered.Error())
 			}
+			var count int64
+			require.NoError(t, db.DB.Model(&models.Exercise{}).Count(&count).Error)
+			assert.Zero(t, count)
+		})
+	}
+}
+
+func TestGapRechecksCollectionAfterGeneration(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		valid            bool
+		deleteCollection bool
+		status           int
+	}{
+		{"removed before gap", true, false, http.StatusConflict},
+		{"removed before fallback", false, false, http.StatusConflict},
+		{"collection deleted", true, true, http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testkit.Truncate(t)
+			user, v := gapLearner(t)
+			collection := collectionSeed(t, "Idioms", &user.ID, false, false)
+			collectionLink(t, collection.ID, v.TranslationID, 0)
+			fake := mockGap(t, idiomGap, "bite the bullet", "cut corners", "hit the sack")
+			fake.ValidateGapFunc = func(openrouter.GapTarget, openrouter.GeneratedGap) (bool, error) {
+				if tc.deleteCollection {
+					require.NoError(t, services.DeleteCollection(user.ID, collection.ID))
+				} else {
+					require.NoError(t, services.RemoveTranslationFromCollection(user.ID, collection.ID, v.TranslationID))
+				}
+				return tc.valid, nil
+			}
+			path := "/api/collections/" + collection.ID.String() + "/practice/exercises"
+			rec := testkit.AuthedRequest(t, user, http.MethodPost, path, map[string]any{"target_vocabulary_id": v.ID})
+			testkit.RequireStatus(t, rec, tc.status)
+			assert.Nil(t, exerciseReloadVocabulary(t, v.ID).DeletedAt)
 			var count int64
 			require.NoError(t, db.DB.Model(&models.Exercise{}).Count(&count).Error)
 			assert.Zero(t, count)
