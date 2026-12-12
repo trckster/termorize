@@ -16,6 +16,7 @@ import { collectionsApi, type CollectionPracticeRound } from '@/api/collections.
 import { settingsApi } from '@/api/settings.ts'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
+import QuizLoadingLabel from '@/components/QuizLoadingLabel.vue'
 import { Progress } from '@/components/ui/progress'
 import MatchPairsBoard from '@/components/quiz/MatchPairsBoard.vue'
 import PronunciationButton from '@/components/PronunciationButton.vue'
@@ -1160,7 +1161,7 @@ onBeforeUnmount(() => {
                 </button>
             </div>
             <Progress
-                v-if="state === 'question' || state === 'feedback'"
+                v-if="state !== 'results'"
                 :model-value="quizProgress"
                 class="mt-2 h-1.5 bg-muted/70"
             />
@@ -1180,7 +1181,7 @@ onBeforeUnmount(() => {
                     </div>
                     <div v-else class="flex flex-col items-center gap-3">
                         <div class="h-8 w-8 rounded-full border-b-2 border-primary motion-safe:animate-spin"></div>
-                        <p class="text-sm text-muted-foreground">{{ t.quizLoading }}</p>
+                        <QuizLoadingLabel />
                     </div>
                 </template>
 
