@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InstallApp from '@/components/InstallApp.vue'
 import { computed, ref } from 'vue'
 import { Loader2, TriangleAlert } from '@lucide/vue'
 import { settingsApi } from '@/api/settings'
@@ -75,6 +76,7 @@ const guestExpiresAt = computed(() => user.value?.guest_expires_at ?? null)
                 <p class="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
                     {{ t.settingsDescription }}
                 </p>
+                <InstallApp class="mt-2" />
             </div>
 
             <fieldset :disabled="isSaving" class="min-w-0 space-y-4 sm:space-y-6" :aria-busy="isSaving">

@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { inAppWindow } from '@/lib/pwa'
+import { useI18n } from '@/composables/useI18n'
+import { Button } from '@/components/ui/button'
+import InstallApp from '@/components/InstallApp.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -28,6 +32,7 @@ type ActionSource =
     | 'guest-closing'
     | 'telegram-closing'
 
+const { t } = useI18n()
 const router = useRouter()
 const authStore = useAuthStore()
 
@@ -49,7 +54,7 @@ const isActionBusy = (source: ActionSource) => activeAction.value === source && 
 const originalTitle = document.title
 
 onMounted(() => {
-    document.title = 'Termorize: Remember the words you look up'
+    document.title = inAppWindow.value ? 'Termorize' : 'Termorize: Remember the words you look up'
 
     const initData = getTelegramWebAppInitData()
     if (initData) {
@@ -80,7 +85,7 @@ const startTelegramLogin = async (source: ActionSource) => {
         const authUrl = await authStore.startTelegramLogin()
         window.location.assign(authUrl)
     } catch (err) {
-        error.value = getErrorMessage(err)
+        error.value = getErrorMessage(err, t.value.loginStartError)
         isTelegramLoading.value = false
         activeAction.value = null
     }
@@ -96,13 +101,13 @@ const tryWithoutRegistration = async (source: ActionSource) => {
         await authStore.continueAsGuest()
         await router.replace({ name: 'translation' })
     } catch (err) {
-        error.value = getErrorMessage(err, 'Could not create a temporary account. Please try again.')
+        error.value = getErrorMessage(err, t.value.collectionPreviewGuestError)
         isGuestLoading.value = false
         activeAction.value = null
     }
 }
 
-function getErrorMessage(err: unknown, fallback = 'Login failed. Please try again.'): string {
+function getErrorMessage(err: unknown, fallback: string): string {
     if (err instanceof Error) {
         return err.message
     }
@@ -115,7 +120,30 @@ function getErrorMessage(err: unknown, fallback = 'Login failed. Please try agai
 </script>
 
 <template>
-    <div class="landing-view">
+    <main v-if="inAppWindow" class="grid min-h-screen place-items-center px-6 py-12">
+        <div class="w-full max-w-sm text-center">
+            <img class="mx-auto rounded-2xl" src="/icons/termorize-192.png" width="72" height="72" alt="" />
+            <h1 class="mt-5 text-3xl font-semibold tracking-tight">Termorize</h1>
+            <p class="mx-auto mt-3 max-w-xs text-base leading-6 text-muted-foreground">{{ t.appIntro }}</p>
+            <div class="mt-9 grid gap-3">
+                <Button class="min-h-12" :disabled="isLoading" @click="startTelegramLogin('telegram-hero')">
+                    <Send aria-hidden="true" />
+                    {{ isTelegramLoading ? t.telegramLoginButtonRedirecting : t.telegramLoginButtonVia }}
+                </Button>
+                <Button
+                    variant="outline"
+                    class="min-h-12"
+                    :disabled="isLoading"
+                    @click="tryWithoutRegistration('guest-hero')"
+                >
+                    {{ isGuestLoading ? t.appGuestLoading : t.collectionPreviewTryGuest }}
+                </Button>
+            </div>
+            <p class="mt-4 text-sm leading-5 text-muted-foreground">{{ t.appGuestNote }}</p>
+            <p v-if="error" role="alert" class="mt-4 text-sm text-destructive">{{ error }}</p>
+        </div>
+    </main>
+    <div v-else class="landing-view">
         <svg width="0" height="0" aria-hidden="true" style="position: absolute">
             <defs>
                 <linearGradient id="brandGrad" x1="0" y1="0" x2="1" y2="1">
@@ -210,6 +238,7 @@ function getErrorMessage(err: unknown, fallback = 'Login failed. Please try agai
                                     <span v-else>Sign in with Telegram</span>
                                 </button>
                             </div>
+                            <InstallApp class="mt-4" />
                             <a class="hero-extension-link" href="#termoclip">
                                 Meet TermoClip, your browser companion <ArrowRight aria-hidden="true" />
                             </a>

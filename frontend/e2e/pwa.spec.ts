@@ -1,0 +1,206 @@
+import { expect, test, type Page } from '@playwright/test'
+
+test.use({
+    viewport: { width: 390, height: 844 },
+    userAgent: 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/133.0.0.0 Mobile Safari/537.36',
+})
+
+async function setup(page: Page, signedIn = false, telegram = false) {
+    await page.route('https://telegram.org/**', (route) =>
+        route.fulfill({
+            contentType: 'application/javascript',
+            body: telegram ? 'window.Telegram = { WebApp: { initData: "telegram-test" } }' : '',
+        })
+    )
+    await page.route('https://fonts.googleapis.com/**', (route) => route.abort())
+    await page.route('http://127.0.0.1:4173/api/**', (route) => {
+        const path = new URL(route.request().url()).pathname
+        if (path === '/api/admin/users') return route.fulfill({ json: { data: [], total: 0 } })
+        if (path !== '/api/me') return route.fulfill({ json: { languages: ['en', 'it'] } })
+        if (!signedIn) return route.fulfill({ status: 401, json: {} })
+        return route.fulfill({
+            json: {
+                name: 'Alex',
+                is_admin: true,
+                settings: {
+                    system_language: 'en',
+                    translation_source_language: 'en',
+                    translation_target_language: 'it',
+                    ignored_audio_languages: [],
+                    ignored_description_languages: [],
+                    telegram: { daily_questions_schedule: [] },
+                },
+            },
+        })
+    })
+}
+
+const install = (page: Page) => page.getByRole('button', { name: 'Install Termorize' })
+
+async function offerInstall(page: Page, outcome: 'accepted' | 'dismissed' | 'failed') {
+    return page.evaluate((outcome) => {
+        const event = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+            prompt: async () => {
+                if (outcome === 'failed') throw new Error('Install prompt unavailable')
+                document.body.dataset.prompts = String(Number(document.body.dataset.prompts || 0) + 1)
+            },
+            userChoice: Promise.resolve({ outcome }),
+        })
+        window.dispatchEvent(event)
+        return event.defaultPrevented
+    }, outcome)
+}
+
+test('landing waits for a tap, consumes each prompt once and hides the action on acceptance', async ({ page }) => {
+    await setup(page)
+    await page.goto('/')
+    await expect(install(page)).toBeVisible()
+    expect(await offerInstall(page, 'dismissed')).toBe(true)
+    await expect(page.locator('body')).not.toHaveAttribute('data-prompts')
+    await install(page).click()
+    await expect(page.locator('body')).toHaveAttribute('data-prompts', '1')
+    await install(page).click()
+    await expect(page.getByText(/Open this page in Chrome/)).toBeVisible()
+    expect(await offerInstall(page, 'accepted')).toBe(true)
+    await install(page).click()
+    await expect(page.locator('body')).toHaveAttribute('data-prompts', '2')
+    await expect(install(page)).toHaveCount(0)
+})
+
+test('a failed install prompt opens Android instructions that can be collapsed', async ({ page }) => {
+    await setup(page, true)
+    await page.goto('/settings')
+    await expect(install(page)).toBeVisible()
+    await offerInstall(page, 'failed')
+    await install(page).click()
+    const instructions = page.getByText(/Open this page in Chrome/)
+    await expect(instructions).toBeVisible()
+    await expect(install(page)).toHaveAttribute('aria-expanded', 'true')
+    await install(page).click()
+    await expect(instructions).toBeHidden()
+    await expect(install(page)).toHaveAttribute('aria-expanded', 'false')
+})
+
+test.describe('desktop', () => {
+    test.use({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/133.0.0.0 Safari/537.36' })
+
+    test('a failed install prompt leaves a dismissible message', async ({ page }) => {
+        await setup(page, true)
+        await page.goto('/settings')
+        await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+        await offerInstall(page, 'failed')
+        await install(page).click()
+        const message = page.getByText(/Try installing from your browser menu/)
+        await expect(message).toBeVisible()
+        await expect(install(page)).toHaveCount(0)
+        await page.getByRole('button', { name: 'Close', exact: true }).click()
+        await expect(message).toBeHidden()
+    })
+})
+
+test('Settings offers browser instructions and responds to installation outside the app', async ({ page }) => {
+    await setup(page, true)
+    await page.goto('/settings')
+    await install(page).click()
+    await expect(page.getByText(/Add to Home screen/)).toBeVisible()
+    await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')))
+    await expect(install(page)).toHaveCount(0)
+})
+
+function launchStandalone(page: Page) {
+    return page.addInitScript(() => {
+        const matchMedia = window.matchMedia.bind(window)
+        window.matchMedia = (query) => matchMedia(query === '(display-mode: standalone)' ? 'all' : query)
+    })
+}
+
+test('moving an open Admin tab into the installed app returns to Translation', async ({ page }) => {
+    await setup(page, true)
+    await page.addInitScript(() => {
+        const matchMedia = window.matchMedia.bind(window)
+        const standalone = matchMedia('(display-mode: standalone)')
+        window.matchMedia = (query) => (query === standalone.media ? standalone : matchMedia(query))
+    })
+    await page.goto('/admin/users')
+    const admin = page.getByRole('heading', { name: 'Admin', exact: true })
+    await expect(admin).toBeVisible()
+    await page.evaluate(() => {
+        const standalone = window.matchMedia('(display-mode: standalone)')
+        standalone.dispatchEvent(new MediaQueryListEvent('change', { matches: true }))
+    })
+    await expect(page).toHaveURL(/\/translation$/)
+    await expect(admin).toBeHidden()
+})
+
+test('standalone opens at sign-in or translation based on the existing session', async ({ page }) => {
+    await launchStandalone(page)
+    await setup(page)
+    await page.goto('/')
+    await expect(page.getByRole('button', { name: 'Continue via Telegram' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Try without registration' })).toBeVisible()
+    await expect(install(page)).toHaveCount(0)
+    await setup(page, true)
+    await page.goto('/')
+    await expect(page).toHaveURL(/\/translation$/)
+})
+
+test('Android browser suppresses installation when the app is already installed', async ({ page }) => {
+    await setup(page)
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'getInstalledRelatedApps', { value: async () => [{ platform: 'webapp' }] })
+    })
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: /Remember more/ })).toBeVisible()
+    await expect(install(page)).toHaveCount(0)
+})
+
+for (const mode of ['standalone', 'Telegram']) {
+    test(`${mode} hides the install action`, async ({ page }) => {
+        await setup(page, true, mode === 'Telegram')
+        if (mode === 'standalone') await launchStandalone(page)
+        await page.goto('/settings')
+        await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+        await offerInstall(page, 'accepted')
+        await expect(install(page)).toHaveCount(0)
+        if (mode === 'standalone') {
+            await page.getByRole('button', { name: 'Open profile menu' }).click()
+            await expect(page.getByRole('menuitem', { name: 'Admin' })).toHaveCount(0)
+            await page.goto('/admin/users')
+            await expect(page).toHaveURL(/\/translation$/)
+        }
+    })
+}
+
+test('manifest loads launcher icons and offline navigation can be retried', async ({ page, context }) => {
+    await setup(page)
+    await page.goto('/')
+    const manifest = await page.evaluate(async () => {
+        const url = document.querySelector<HTMLLinkElement>('link[rel=manifest]')!.href
+        const manifest = await (await fetch(url)).json()
+        for (const icon of manifest.icons) {
+            const image = new Image()
+            image.src = icon.src
+            await image.decode()
+            if (icon.sizes !== `${image.naturalWidth}x${image.naturalHeight}`) throw new Error(icon.src)
+        }
+        return manifest
+    })
+    expect(manifest.display).toBe('standalone')
+    expect(manifest.icons).toEqual(
+        expect.arrayContaining([
+            expect.objectContaining({ sizes: '192x192' }),
+            expect.objectContaining({ sizes: '512x512', purpose: 'maskable' }),
+        ])
+    )
+    // The development server skips automatic registration.
+    await page.evaluate(async () => {
+        await navigator.serviceWorker.register('/sw.js')
+        await navigator.serviceWorker.ready
+    })
+    await context.setOffline(true)
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
+    await context.setOffline(false)
+    await page.getByRole('button', { name: 'Retry' }).click()
+    await expect(install(page)).toBeVisible()
+})

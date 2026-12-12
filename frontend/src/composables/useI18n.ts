@@ -1,5 +1,6 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
+import { inAppWindow } from '@/lib/pwa'
 import { useAuthStore } from '@/stores/auth'
 import { formatNumber } from '@/lib/utils.ts'
 
@@ -196,6 +197,17 @@ const en = {
     telegramLoginButtonRedirecting: 'Redirecting to Telegram...',
     telegramLoginButtonInsideTelegram: 'Continue in Telegram',
     telegramLoginButtonVia: 'Continue via Telegram',
+
+    // Installation and standalone launch
+    appIntro: 'Translate words, save them to your vocabulary and practice at your own pace.',
+    appGuestNote: 'Guest accounts expire after 7 days.',
+    appGuestLoading: 'Creating a guest account…',
+    installApp: 'Install Termorize',
+    installAndroid:
+        'Open this page in Chrome. In the three-dot menu, choose “Install and create shortcut” or “Add to Home screen”, then “Install”.',
+    installIos:
+        'Open this page in Safari. Tap Share, then “Add to Home Screen”. Turn on “Open as Web App” if shown and tap “Add”.',
+    installFailed: 'The install prompt couldn’t open. Try installing from your browser menu.',
 
     // Settings page
     settingsTitle: 'Settings',
@@ -755,6 +767,17 @@ const ru: typeof en = {
     telegramLoginButtonInsideTelegram: 'Продолжить в Telegram',
     telegramLoginButtonVia: 'Продолжить через Telegram',
 
+    // Installation and standalone launch
+    appIntro: 'Переводите слова, сохраняйте их в словарь и тренируйтесь в своём темпе.',
+    appGuestNote: 'Гостевой аккаунт действует 7 дней.',
+    appGuestLoading: 'Создаём гостевой аккаунт…',
+    installApp: 'Установить Termorize',
+    installAndroid:
+        'Откройте страницу в Chrome. В меню с тремя точками выберите «Установить и создать ярлык» или «Добавить на главный экран», затем «Установить».',
+    installIos:
+        'Откройте страницу в Safari. Нажмите «Поделиться» и «На экран Домой». Если есть пункт «Открывать как веб-приложение», включите его. Нажмите «Добавить».',
+    installFailed: 'Не удалось открыть окно установки. Попробуйте установить приложение через меню браузера.',
+
     // Settings page
     settingsTitle: 'Настройки',
     settingsUnsavedChanges: 'Не сохранено',
@@ -1310,8 +1333,9 @@ export const getLocaleDirection = (language?: string): 'ltr' | 'rtl' => {
 export function useI18n() {
     const authStore = useAuthStore()
     const route = useRoute()
+    const deviceLanguage = inAppWindow.value ? navigator.language.split('-')[0] : undefined
     const locale = computed<Locale>(() =>
-        route.meta.requiresAdmin ? 'en' : getSupportedLocale(authStore.user?.settings.system_language)
+        route.meta.requiresAdmin ? 'en' : getSupportedLocale(authStore.user?.settings.system_language ?? deviceLanguage)
     )
     const t = computed<Translations>(() => translations[locale.value])
     const saves = (count: number) => formatSaves(count, locale.value)
