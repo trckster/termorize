@@ -12,7 +12,7 @@ type WordGap struct {
 	WordID            uuid.UUID `gorm:"primaryKey"`
 	TranslationWordID uuid.UUID `gorm:"primaryKey"`
 	Model             string
-	Sentence          string
+	Sentence          string   `gorm:"primaryKey"`
 	Distractors       []string `gorm:"serializer:json"`
 	CreatedAt         time.Time
 }

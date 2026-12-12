@@ -154,13 +154,7 @@ func createWebExercise(
 	}
 
 	var description string
-	var gap *models.WordGap
-	var target *models.Word
-	if exerciseType.IsGap() {
-		var translation *models.Word
-		target, translation = gapWords(vocabulary)
-		gap, err = getOrCreateWordGap(target, translation)
-	} else if isDescriptionExerciseType(exerciseType) {
+	if isDescriptionExerciseType(exerciseType) {
 		word, translation := vocabulary.Translation.Original, vocabulary.Translation.Translation
 		if isReversedExerciseType(exerciseType) {
 			word, translation = translation, word
@@ -182,14 +176,27 @@ func createWebExercise(
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now().UTC()
-	exercise := models.Exercise{Status: enums.ExerciseStatusInProgress, UserID: userID, StartedAt: &now}
+	exercise := models.Exercise{Status: enums.ExerciseStatusInProgress, UserID: userID}
 	if collection != nil {
 		exercise.PracticeCollectionID = &collection.ID
 		exercise.PracticeCollectionTitle = &collection.Title
 	}
 	showIgnoreLanguageSuggestion := false
 	err = db.DB.Transaction(func(tx *gorm.DB) error {
+		var gap *models.WordGap
+		var target *models.Word
+		if exerciseType.IsGap() {
+			var translation *models.Word
+			target, translation = gapWords(vocabulary)
+			if err := lockGapHistory(tx, userID, target); err != nil {
+				return err
+			}
+			gap, err = nextWordGap(tx, userID, target, translation)
+			if err != nil && (len(requested) > 0 || !errors.Is(err, ErrGapGenerationFailed)) {
+				return err
+			}
+			generationFailed = err != nil
+		}
 		needsFallback := generationFailed
 		if exerciseType.IsGap() || generationFailed {
 			current, refreshErr := refreshExerciseTarget(tx, vocabulary, exercise.PracticeCollectionID)
@@ -234,6 +241,8 @@ func createWebExercise(
 			}
 			description = ""
 		}
+		now := time.Now().UTC()
+		exercise.StartedAt = &now
 		exercise.Type, exercise.Description = exerciseType, description
 		if err := tx.Create(&exercise).Error; err != nil {
 			return err
