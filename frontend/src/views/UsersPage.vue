@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { adminApi, type AdminUser } from '@/api/admin.ts'
+import { adminApi, type AdminUser, type AdminUsersResponse } from '@/api/admin.ts'
 import { useI18n } from '@/composables/useI18n'
 import { formatDate, formatNumber, formatRelativeTime } from '@/lib/utils.ts'
 
 const { t } = useI18n()
 const users = ref<AdminUser[]>([])
+const installs = ref<AdminUsersResponse['pwa_installs']>()
+const platforms = { iphone: 'iPhone', android: 'Android' }
 const total = ref(0)
 const isLoading = ref(true)
 const hasError = ref(false)
@@ -18,6 +20,7 @@ const fetchUsers = async () => {
         const response = await adminApi.getUsers()
         users.value = response.data
         total.value = response.total
+        installs.value = response.pwa_installs
     } catch {
         hasError.value = true
     } finally {
@@ -50,6 +53,40 @@ onMounted(() => void fetchUsers())
                     </dd>
                 </dl>
             </header>
+
+            <section v-if="installs && !hasError && !isLoading" class="rounded-xl border border-border bg-card">
+                <div class="px-4 py-4 sm:px-5">
+                    <h2 class="font-semibold">{{ t.installsHeading }}</h2>
+                    <p class="mt-1 text-sm text-muted-foreground">{{ t.installsNote }}</p>
+                </div>
+                <table class="w-full text-right text-sm tabular-nums">
+                    <thead class="border-y border-border bg-muted/35 text-xs text-muted-foreground">
+                        <tr>
+                            <th scope="col" class="px-4 py-3 text-left font-medium sm:px-5">
+                                {{ t.installsPlatform }}
+                            </th>
+                            <th
+                                v-for="label in [t.installsWeek, t.installsMonth, t.installsTotal]"
+                                :key="label"
+                                scope="col"
+                                class="px-2 py-3 font-medium last:pr-4 sm:px-5"
+                            >
+                                {{ label }}
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-border">
+                        <tr v-for="(label, platform) in platforms" :key="platform">
+                            <th scope="row" class="px-4 py-3 text-left font-medium sm:px-5">{{ label }}</th>
+                            <td class="px-2 py-3 sm:px-5">{{ formatNumber(installs[platform].last_7_days) }}</td>
+                            <td class="px-2 py-3 sm:px-5">{{ formatNumber(installs[platform].last_30_days) }}</td>
+                            <td class="px-2 py-3 pr-4 font-semibold sm:px-5">
+                                {{ formatNumber(installs[platform].total) }}
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </section>
 
             <div
                 v-if="hasError"

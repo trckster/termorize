@@ -28,8 +28,9 @@ type RecentUser struct {
 }
 
 type RecentUsersResponse struct {
-	Data  []RecentUser `json:"data"`
-	Total int64        `json:"total"`
+	PwaInstalls map[string]InstallCounts `json:"pwa_installs"`
+	Data        []RecentUser             `json:"data"`
+	Total       int64                    `json:"total"`
 }
 
 func GetUserByID(userID uint) (*models.User, error) {
@@ -84,6 +85,11 @@ func GetRecentUsersForAdmin(viewerID uint) (*RecentUsersResponse, error) {
 		ORDER BY latest_usage DESC NULLS LAST, users.id DESC
 		LIMIT ?
 	`, enums.ExerciseStatusCompleted, enums.ExerciseStatusFailed, recentUsersLimit).Scan(&response.Data).Error
+	if err != nil {
+		return nil, err
+	}
+
+	response.PwaInstalls, err = pwaInstallStats()
 	if err != nil {
 		return nil, err
 	}

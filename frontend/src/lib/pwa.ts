@@ -1,3 +1,4 @@
+import { apiFetch } from '@/api/index.ts'
 import { computed, ref, shallowRef } from 'vue'
 import { isTelegramWebApp } from '@/lib/telegram'
 
@@ -27,10 +28,35 @@ export const installMethod = computed(() => {
     return 'android'
 })
 
+async function reportFirstLaunch() {
+    const platform = android ? 'android' : /iPhone/i.test(ua) ? 'iphone' : undefined
+    if (!platform || !inAppWindow.value) return
+
+    const key = 'termorize.pwa-install'
+    try {
+        const saved = localStorage.getItem(key)
+        if (saved === 'reported') return
+        // Persist before sending so a lost response can be retried with the same ID.
+        const id = saved || crypto.randomUUID()
+        if (!saved) localStorage.setItem(key, id)
+        const response = await apiFetch('/pwa-installs', {
+            method: 'POST',
+            credentials: 'omit',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id, platform }),
+        })
+        if (response.status === 204) localStorage.setItem(key, 'reported')
+    } catch {
+        // Storage or network unavailable. Try again on the next standalone launch.
+    }
+}
+
 export function initPwa() {
     if (embedded) return
+    void reportFirstLaunch()
     standalone.addEventListener('change', (event) => {
         inAppWindow.value = event.matches
+        void reportFirstLaunch()
     })
     window.addEventListener('beforeinstallprompt', (event) => {
         event.preventDefault()
