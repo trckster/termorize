@@ -318,3 +318,50 @@ test('admin shows mobile installs even without recent users and browser visits d
     await expect(page.getByRole('row', { name: 'Android 0 0 0' })).toBeVisible()
     expect(reports).toEqual([])
 })
+
+test.describe('pull to refresh', () => {
+    test.use({ hasTouch: true })
+
+    test('standalone reloads only on release after a 50px pull at the top', async ({ page }) => {
+        await setup(page, true)
+        await launchStandalone(page)
+        await page.goto('/settings')
+        const indicator = page.locator('.pull-refresh-active')
+        await expect(indicator).toBeAttached()
+        const session = await page.context().newCDPSession(page)
+        const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', y?: number) =>
+            session.send('Input.dispatchTouchEvent', { type, touchPoints: y ? [{ x: 30, y }] : [] })
+        const pull = async (distance: number) => {
+            await touch('touchStart', 210)
+            await touch('touchMove', 210 + distance)
+        }
+
+        await page.evaluate(() => {
+            document.body.style.minHeight = '200vh'
+            window.scrollTo(0, 300)
+        })
+        await pull(70)
+        await touch('touchEnd')
+        await expect(indicator).toHaveCSS('opacity', '0')
+        await page.reload()
+        await expect(indicator).toBeAttached()
+
+        await pull(49)
+        await expect(indicator).toHaveCSS('opacity', '0.98')
+        await touch('touchEnd')
+        await expect(indicator).toHaveCSS('opacity', '0')
+        await pull(60)
+        await touch('touchCancel')
+        await expect(indicator).toHaveCSS('opacity', '0')
+        await pull(50)
+        await expect(indicator).toHaveCSS('opacity', '1')
+        const navigation = page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame())
+        await touch('touchEnd')
+        await navigation
+        expect(
+            await page.evaluate(
+                () => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).type
+            )
+        ).toBe('reload')
+    })
+})
