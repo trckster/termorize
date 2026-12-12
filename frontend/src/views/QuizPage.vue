@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { TriangleAlert, X } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -1106,14 +1106,139 @@ const resultClass = computed(() => {
     return 'text-destructive'
 })
 
+const sessionKey = 'quiz-session-v1'
+const session = reactive({
+    state,
+    currentExercise,
+    exerciseIds,
+    targetExerciseIds,
+    practiceRound,
+    practiceVocabularyIndex,
+    matchingOffered,
+    answer,
+    selectedChoiceIndex,
+    selectedCharacterIndices,
+    selectedMatchCardIds,
+    matchPairAttempts,
+    matchVocabularyStates,
+    matchCardWrongAttempts,
+    verifyResult,
+    matchCompleteResult,
+    ignoredExerciseId,
+    audioIgnoreState,
+    ignoredLanguageFamily,
+})
+let restoring = true
+let disposed = false
+
+function clearSession() {
+    try {
+        sessionStorage.removeItem(sessionKey)
+    } catch {
+        // Storage can be disabled.
+    }
+}
+
+watch(session, () => {
+    if (restoring || disposed || !authStore.user) return
+    try {
+        sessionStorage.setItem(
+            sessionKey,
+            JSON.stringify({
+                userId: authStore.user.id,
+                collectionId: collectionId.value,
+                session,
+            })
+        )
+    } catch {
+        clearSession()
+    }
+})
+
+function readSession(): typeof session | null {
+    const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+    if (navigation?.type !== 'reload' || new URL(navigation.name).pathname !== location.pathname || !authStore.user)
+        return null
+    try {
+        const saved = JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null')
+        if (saved?.userId !== authStore.user.id || saved.collectionId !== collectionId.value) return null
+        const data = saved.session
+        if (!Object.keys(session).every((key) => Object.hasOwn(data, key))) return null
+        if (isCollectionPractice.value && !data.practiceRound?.vocabulary_ids?.length) return null
+        if (!Array.isArray(data.exerciseIds) || !Array.isArray(data.targetExerciseIds)) return null
+        if (data.state !== 'loading' && !data.currentExercise?.exercise_id) return null
+        return data
+    } catch {
+        return null
+    }
+}
+
+async function openQuiz() {
+    error.value = null
+    const saved = readSession()
+    if (!saved) {
+        clearSession()
+        restoring = false
+        return startQuiz()
+    }
+
+    const id = saved.currentExercise?.exercise_id
+    let status: string | undefined
+    if (id && saved.state === 'question') {
+        try {
+            const exercises = await exercisesApi.getExercisesByIds([id])
+            status = exercises.find((exercise) => exercise.id === id)?.status
+        } catch {
+            error.value = t.value.quizLoadError
+            emptyState.value = 'error'
+            return
+        }
+        if (disposed) return
+    }
+
+    restoring = false
+    Object.assign(session, saved)
+    if (saved.state === 'results') return showResults()
+    if (saved.state === 'loading') return loadNextQuestion()
+    if (saved.state === 'feedback') {
+        scheduleFeedbackAdvance()
+    } else if (status === 'ignored' && audioIgnoreState.value === 'undo') {
+        scheduleAudioReplacement()
+    } else if (status !== 'inProgress') {
+        // A submission may have reached the server just before reload.
+        if (id && (status === 'completed' || status === 'failed')) {
+            exerciseIds.value.push(id)
+            if (isCollectionPractice.value && !isMatchQuestion.value) targetExerciseIds.value.push(id)
+            advanceFromFeedback()
+        } else {
+            await loadNextQuestion()
+        }
+        return
+    } else {
+        audioIgnoreState.value = 'idle'
+        // Resume delayed selections whose timers belonged to the old document.
+        const index = selectedChoiceIndex.value
+        const option = index == null ? null : currentExercise.value?.options?.[index]
+        if (index != null && option) chooseOption(option, index)
+        const [first, second] = selectedMatchCardIds.value
+        if (first && second) {
+            selectedMatchCardIds.value = [first]
+            const card = getMatchCardById(second)
+            if (card) chooseMatchCard(card)
+        }
+    }
+    await nextTick()
+    ;(answerInputRef.value ?? quizRootRef.value)?.focus()
+}
+
 onMounted(() => {
     prefersReducedMotion.value = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    window.addEventListener('pagehide', ignoreCurrentExerciseOnPageExit)
-    void startQuiz()
+    void openQuiz()
 })
 
 onBeforeUnmount(() => {
-    window.removeEventListener('pagehide', ignoreCurrentExerciseOnPageExit)
+    disposed = true
+    clearSession()
     ignoreCurrentExerciseOnPageExit()
     clearChoiceSubmit()
     clearMatchResolve()
@@ -1174,7 +1299,9 @@ onBeforeUnmount(() => {
                         <p :class="emptyState === 'mastered' ? 'text-success' : 'text-destructive'">
                             {{ error }}
                         </p>
-                        <Button variant="outline" @click="startQuiz">{{ t.quizRetry }}</Button>
+                        <Button variant="outline" @click="restoring ? openQuiz() : startQuiz()">{{
+                            t.quizRetry
+                        }}</Button>
                     </div>
                     <div v-else class="flex flex-col items-center gap-3">
                         <div class="h-8 w-8 rounded-full border-b-2 border-primary motion-safe:animate-spin"></div>
