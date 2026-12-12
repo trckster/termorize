@@ -16,6 +16,7 @@ import { collectionsApi, type CollectionPracticeRound } from '@/api/collections.
 import { settingsApi } from '@/api/settings.ts'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
+import QuizLoadingLabel from '@/components/QuizLoadingLabel.vue'
 import { Progress } from '@/components/ui/progress'
 import MatchPairsBoard from '@/components/quiz/MatchPairsBoard.vue'
 import PronunciationButton from '@/components/PronunciationButton.vue'
@@ -144,12 +145,12 @@ const questionNumber = computed(() =>
                   (state.value === 'question' || state.value === 'feedback' ? (isMatchQuestion.value ? 0 : 1) : 0),
               quizSize.value
           )
-        : Math.min(
-              exerciseIds.value.length + (state.value === 'question' || state.value === 'feedback' ? 1 : 0),
-              quizSize.value
-          )
+        : Math.min(exerciseIds.value.length + (state.value === 'question' ? 1 : 0), quizSize.value)
 )
-const quizProgress = computed(() => (quizSize.value > 0 ? (questionNumber.value / quizSize.value) * 100 : 0))
+const quizProgress = computed<number>((previous) => {
+    if (state.value === 'loading') return currentExercise.value ? (previous ?? 0) : 0
+    return quizSize.value > 0 ? (questionNumber.value / quizSize.value) * 100 : 0
+})
 const matchCardShortcuts = computed(() => createMatchCardShortcuts(currentExercise.value?.cards ?? []))
 const quizShortcuts = computed(() => {
     if (state.value === 'question') {
@@ -204,6 +205,7 @@ const quizShortcuts = computed(() => {
 })
 
 async function startQuiz() {
+    currentExercise.value = null
     state.value = 'loading'
     error.value = null
     emptyState.value = null
@@ -1159,11 +1161,7 @@ onBeforeUnmount(() => {
                     <X class="h-5 w-5" />
                 </button>
             </div>
-            <Progress
-                v-if="state === 'question' || state === 'feedback'"
-                :model-value="quizProgress"
-                class="mt-2 h-1.5 bg-muted/70"
-            />
+            <Progress v-if="state !== 'results'" :model-value="quizProgress" class="mt-2 h-1.5 bg-muted/70" />
         </div>
 
         <div
@@ -1180,7 +1178,7 @@ onBeforeUnmount(() => {
                     </div>
                     <div v-else class="flex flex-col items-center gap-3">
                         <div class="h-8 w-8 rounded-full border-b-2 border-primary motion-safe:animate-spin"></div>
-                        <p class="text-sm text-muted-foreground">{{ t.quizLoading }}</p>
+                        <QuizLoadingLabel />
                     </div>
                 </template>
 
