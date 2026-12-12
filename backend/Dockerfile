@@ -10,10 +10,14 @@ RUN go mod download
 
 COPY . .
 
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/termorize ./main.go
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/generate-exercises ./cmd/cron/generate.exercises.go
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/delete-expired-guests ./cmd/cron/delete-expired-guests/main.go
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/classify-words ./cmd/cron/classify-words
+RUN --mount=type=cache,id=termorize-go-build,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/termorize ./main.go
+RUN --mount=type=cache,id=termorize-go-build,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/generate-exercises ./cmd/cron/generate.exercises.go
+RUN --mount=type=cache,id=termorize-go-build,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/delete-expired-guests ./cmd/cron/delete-expired-guests/main.go
+RUN --mount=type=cache,id=termorize-go-build,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/classify-words ./cmd/cron/classify-words
 
 FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
