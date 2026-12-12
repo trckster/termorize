@@ -125,13 +125,17 @@ func createRandomExerciseForVocabulary(userID uint, vocabularyID uuid.UUID, requ
 		return nil, err
 	}
 	if excludeGenerated {
-		for kind := range available {
-			if kind.IsGap() || isDescriptionExerciseType(kind) {
-				delete(available, kind)
-			}
-		}
+		removeGeneratedOptions(available)
 	}
 	return createWebExercise(userID, vocabulary, nil, available, requestedTypes, excludeAudio)
+}
+
+func removeGeneratedOptions(available map[enums.ExerciseType][]exerciseChoiceCandidate) {
+	for kind := range available {
+		if kind.IsGap() || isDescriptionExerciseType(kind) {
+			delete(available, kind)
+		}
+	}
 }
 
 // Generation can outlast a settings change, deletion or another answer. Only
@@ -252,21 +256,10 @@ func createWebExercise(
 			}
 		}
 		if needsFallback {
-			// Other saved words in the original choice or match set may have changed too.
-			for candidate := range available {
-				if candidate != enums.ExerciseTypeBasicDirect && candidate != enums.ExerciseTypeBasicReversed && !isCharacterExerciseType(candidate) {
-					delete(available, candidate)
-				}
+			if len(requested) > 0 {
+				return ErrNoExerciseTypeAvailable
 			}
-			exerciseType, options, err = selectType()
-			if err != nil {
-				return err
-			}
-			questionWord, language, answerLanguage, err = buildExerciseQuestionData(vocabulary, exerciseType)
-			if err != nil {
-				return err
-			}
-			description = ""
+			return errGeneratedExerciseUnavailable
 		}
 		now := time.Now().UTC()
 		exercise.StartedAt = &now
@@ -280,10 +273,15 @@ func createWebExercise(
 		showIgnoreLanguageSuggestion, err = reserveLanguageSuggestionForExerciseWithDB(tx, userID, exerciseType, language)
 		return err
 	})
-	if err != nil {
-		if collection == nil && generationFailed && errors.Is(err, ErrNoExerciseTypeAvailable) {
-			return nil, errors.Join(err, errGeneratedExerciseUnavailable)
+	if errors.Is(err, errGeneratedExerciseUnavailable) {
+		// Rebuild options after the network call. The target, distractors or preferences may have changed.
+		result, retryErr := retryWithoutGeneration(userID, vocabulary, collection, excludeAudio)
+		if collection == nil && errors.Is(retryErr, ErrNoExerciseTypeAvailable) {
+			return nil, errors.Join(retryErr, errGeneratedExerciseUnavailable)
 		}
+		return result, retryErr
+	}
+	if err != nil {
 		return nil, err
 	}
 
@@ -324,6 +322,29 @@ func reserveLanguageSuggestionForExerciseWithDB(conn *gorm.DB, userID uint, exer
 		return false, nil
 	}
 	return reserveExerciseLanguageSuggestionWithDB(conn, userID, family, language)
+}
+
+func retryWithoutGeneration(userID uint, vocabulary *models.Vocabulary, collection *models.Collection, excludeAudio bool) (*RandomExerciseResult, error) {
+	if collection == nil {
+		return createRandomExerciseForVocabulary(userID, vocabulary.ID, nil, excludeAudio, true)
+	}
+	ids, err := collectionPracticeVocabularyIDs(db.DB, userID, collection.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !containsUUID(ids, vocabulary.ID) {
+		return nil, ErrCollectionPracticeVocabularyUnavailable
+	}
+	current, err := loadExerciseVocabulary(vocabulary.ID)
+	if err != nil {
+		return nil, err
+	}
+	available, err := buildCollectionPracticeOptionsByType(userID, current, ids)
+	if err != nil {
+		return nil, err
+	}
+	removeGeneratedOptions(available)
+	return createWebExercise(userID, current, collection, available, nil, excludeAudio)
 }
 
 func selectRequestedExerciseTypeAndOptions(availableTypes map[enums.ExerciseType][]exerciseChoiceCandidate, requestedTypes []enums.ExerciseType) (enums.ExerciseType, []exerciseChoiceCandidate, error) {

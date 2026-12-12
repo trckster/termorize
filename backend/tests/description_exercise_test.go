@@ -744,3 +744,23 @@ func TestStartingConcurrentlyCancelledDescriptionKeepsTelegramMessageReference(t
 	assert.True(t, loaded.Deleted)
 	assert.Equal(t, enums.ExerciseTypeDescriptionDirect, loaded.ExerciseType)
 }
+
+func TestFailedDescriptionFallsBackToEnabledAudio(t *testing.T) {
+	testkit.Truncate(t)
+	user := testkit.CreateUser(t, testkit.WithSettings(models.UserSettings{QuizExerciseTypes: []enums.ExerciseType{enums.ExerciseTypeDescriptionDirect, enums.ExerciseTypeAudioDirect}}))
+	exerciseSeedVocabulary(t, user.ID, "paper", "carta", enums.LanguageEn, enums.LanguageIt)
+	t.Cleanup(services.SetExerciseGroupRollForTest(func(total int) int { return total - 1 }))
+	attempts := 0
+	testkit.MockOpenRouter(t, &testkit.FakeOpenRouter{GenerateDescriptionFunc: func(string, string, string, string, string) (*openrouter.GeneratedDescription, error) {
+		attempts++
+		return nil, errors.New("offline")
+	}})
+	rec := testkit.AuthedRequest(t, user, http.MethodPost, "/api/exercises/random", nil)
+	testkit.RequireStatus(t, rec, http.StatusOK)
+	require.Positive(t, attempts)
+	var question struct {
+		Type enums.ExerciseType `json:"type"`
+	}
+	testkit.DecodeJSON(t, rec, &question)
+	require.Equal(t, enums.ExerciseTypeAudioDirect, question.Type)
+}
