@@ -24,6 +24,10 @@ type memoryStore struct {
 	loadFailures, saveFailures, scanFailures int
 }
 
+func (s *memoryStore) WithClaim(_ context.Context, _ uuid.UUID, run func(Store) error) error {
+	return run(s)
+}
+
 func (s *memoryStore) Load(ctx context.Context, id uuid.UUID) (*models.Word, error) {
 	s.Lock()
 	defer s.Unlock()
@@ -399,4 +403,58 @@ func TestRestartRetriesUnknownsPreservesCategoriesAndReportsProgress(t *testing.
 	cancel()
 	<-done
 	require.ErrorIs(t, w.Restart(context.Background()), ErrUnavailable)
+}
+
+type blockingResetStore struct {
+	*memoryStore
+	started chan struct{}
+	release chan error
+}
+
+func (s *blockingResetStore) ResetUnknown(ctx context.Context) error {
+	close(s.started)
+	select {
+	case err := <-s.release:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestRestartKeepsQueueAndStatsAvailableDuringReset(t *testing.T) {
+	s := &blockingResetStore{newStore(0), make(chan struct{}), make(chan error)}
+	w := NewWorker(s, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- w.Restart(ctx) }()
+	<-s.started
+	require.True(t, w.Stats().Active)
+	require.ErrorIs(t, w.Restart(ctx), ErrBusy)
+	require.True(t, w.Enqueue(uuid.New()))
+	require.Equal(t, 1, w.Stats().Queued)
+	close(s.release)
+	require.NoError(t, <-done)
+	require.True(t, w.Stats().Active)
+}
+
+func TestRestartReleasesReservationOnResetFailureOrShutdown(t *testing.T) {
+	for _, shutdown := range []bool{false, true} {
+		s := &blockingResetStore{newStore(0), make(chan struct{}), make(chan error, 1)}
+		w := NewWorker(s, nil)
+		done := make(chan error, 1)
+		go func() { done <- w.Restart(context.Background()) }()
+		<-s.started
+		want := errors.New("reset failed")
+		if shutdown {
+			w.stop()
+			want = ErrUnavailable
+			close(s.release)
+		} else {
+			s.release <- want
+		}
+		require.ErrorIs(t, <-done, want)
+		require.False(t, w.Stats().Active)
+		require.False(t, w.sweepRequested)
+	}
 }

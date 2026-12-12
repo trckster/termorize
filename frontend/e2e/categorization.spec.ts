@@ -243,20 +243,21 @@ test('retry shows live progress, survives reload, and polling preserves edits', 
     const retry = page.getByRole('button', { name: 'Retry unknown and pending', exact: true })
     await expect(retry).toBeEnabled()
     await retry.click()
-    await expect(page.getByText('Categorization in progress', { exact: true })).toBeVisible()
+    await expect(page.getByText('API worker running', { exact: true })).toBeVisible()
     await expect(retry).toBeDisabled()
     await page.reload()
-    await expect(page.getByText('Categorization in progress', { exact: true })).toBeVisible()
+    await expect(page.getByText('API worker running', { exact: true })).toBeVisible()
     await page.getByRole('combobox').first().selectOption('adverb')
     const initialLists = calls.filter((c) => c.path === '/api/admin/categorization/unknown').length
     allWords[0].part_of_speech = 'phrase'
     state.worker.processed = 1
-    await expect(page.getByText('1 processed since last retry', { exact: true })).toBeVisible()
+    await expect(page.getByText('Processed 1', { exact: true })).toBeVisible()
     await expect(page.getByRole('combobox').first()).toHaveValue('adverb')
     expect(calls.filter((c) => c.path === '/api/admin/categorization/unknown')).toHaveLength(initialLists)
+    await expect(page.getByText(/The hourly job runs separately/)).toBeVisible()
     state.worker.active = false
     state.worker.failed = 1
-    await expect(page.getByText('Categorization idle', { exact: true })).toBeVisible()
+    await expect(page.getByText('API worker idle', { exact: true })).toBeVisible()
     await expect(page.getByText('1 failed', { exact: true })).toBeVisible()
     await expect(retry).toBeEnabled()
     await page.goto('/vocabulary')
@@ -277,7 +278,7 @@ for (const status of [409, 503]) {
         )
         state.restartStatus = 202
         await page.getByRole('button', { name: 'Retry unknown and pending', exact: true }).click()
-        await expect(page.getByText('Categorization in progress', { exact: true })).toBeVisible()
+        await expect(page.getByText('API worker running', { exact: true })).toBeVisible()
     })
 }
 

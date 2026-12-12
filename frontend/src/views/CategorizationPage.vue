@@ -186,6 +186,7 @@ onBeforeUnmount(() => {
                     t.categorizationFailed.replace('{count}', stats.worker.failed.toLocaleString())
                 }}</span>
             </p>
+            <p v-if="stats?.worker" class="mt-1 text-xs text-muted-foreground">{{ t.categorizationWorkerScope }}</p>
             <p v-else-if="stats" class="mt-3 text-sm text-muted-foreground">{{ t.categorizationUnavailable }}</p>
             <p class="mt-2 max-w-3xl text-xs leading-5 text-muted-foreground">{{ t.categorizationRestartNote }}</p>
             <p v-if="stats?.worker?.scan_failed" role="alert" class="mt-2 text-sm text-destructive">

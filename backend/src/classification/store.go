@@ -11,12 +11,27 @@ import (
 )
 
 type Store interface {
+	WithClaim(context.Context, uuid.UUID, func(Store) error) error
 	Load(context.Context, uuid.UUID) (*models.Word, error)
 	Save(context.Context, models.Word, enums.PartOfSpeech) error
 	Pending(context.Context, uuid.UUID, int) ([]uuid.UUID, error)
 }
 
 type WordStore struct{ DB *gorm.DB }
+
+func (s WordStore) WithClaim(ctx context.Context, id uuid.UUID, run func(Store) error) error {
+	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Coordinate API and cron workers without locking out manual edits.
+		var claimed bool
+		if err := tx.Raw("SELECT pg_try_advisory_xact_lock(hashtextextended(?, 0))", "classification:"+id.String()).Scan(&claimed).Error; err != nil {
+			return err
+		}
+		if !claimed {
+			return nil
+		}
+		return run(WordStore{DB: tx})
+	})
+}
 
 func (s WordStore) Load(ctx context.Context, id uuid.UUID) (*models.Word, error) {
 	var word models.Word

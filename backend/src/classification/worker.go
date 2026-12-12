@@ -56,20 +56,36 @@ func (w *Worker) Stats() Stats {
 }
 
 func (w *Worker) Restart(ctx context.Context) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	store, ok := w.store.(interface{ ResetUnknown(context.Context) error })
-	if w.stopped || !ok {
+	if !ok {
+		return ErrUnavailable
+	}
+	w.mu.Lock()
+	if w.stopped {
+		w.mu.Unlock()
 		return ErrUnavailable
 	}
 	if w.sweeping || len(w.pending) > 0 {
+		w.mu.Unlock()
 		return ErrBusy
 	}
-	if err := store.ResetUnknown(ctx); err != nil {
-		return err
+	// Reserve the sweep without blocking word creation during the database update.
+	w.sweeping = true
+	w.mu.Unlock()
+
+	err := store.ResetUnknown(ctx)
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if err != nil || w.stopped {
+		w.sweeping = false
+		if err != nil {
+			return err
+		}
+		return ErrUnavailable
 	}
 	w.processed, w.failed, w.scanFailed = 0, 0, false
-	w.sweeping, w.sweepRequested = true, true
+	w.sweepRequested = true
 	w.signal()
 	return nil
 }
@@ -234,7 +250,7 @@ func (w *Worker) runSafely(ctx context.Context, stopAfterSweep bool) (err error)
 		w.mu.Unlock()
 		if item != nil {
 			attemptCtx, cancel := context.WithTimeout(ctx, w.timeout)
-			err := w.process(attemptCtx, item.id)
+			attempted, err := w.process(attemptCtx, item.id)
 			cancel()
 			w.mu.Lock()
 			item.attempts++
@@ -243,7 +259,9 @@ func (w *Worker) runSafely(ctx context.Context, stopAfterSweep bool) (err error)
 				w.queue = append(w.queue, item)
 			} else {
 				delete(w.pending, item.id)
-				w.processed++
+				if attempted || err != nil {
+					w.processed++
+				}
 				if err != nil {
 					failedWords++
 					w.failed++
@@ -284,20 +302,25 @@ func (w *Worker) runSafely(ctx context.Context, stopAfterSweep bool) (err error)
 	return ctx.Err()
 }
 
-func (w *Worker) process(ctx context.Context, id uuid.UUID) error {
-	word, err := w.store.Load(ctx, id)
-	if err != nil || word == nil {
-		return err
-	}
-	if word.PartOfSpeech != nil {
-		return nil
-	}
-	category, err := w.decide(ctx, word.Word, word.Language)
-	if err != nil {
-		return err
-	}
-	if !category.Valid() {
-		return errors.New("classifier returned an invalid category")
-	}
-	return w.store.Save(ctx, *word, category)
+func (w *Worker) process(ctx context.Context, id uuid.UUID) (bool, error) {
+	attempted := false
+	err := w.store.WithClaim(ctx, id, func(store Store) error {
+		word, err := store.Load(ctx, id)
+		if err != nil || word == nil {
+			return err
+		}
+		if word.PartOfSpeech != nil {
+			return nil
+		}
+		attempted = true
+		category, err := w.decide(ctx, word.Word, word.Language)
+		if err != nil {
+			return err
+		}
+		if !category.Valid() {
+			return errors.New("classifier returned an invalid category")
+		}
+		return store.Save(ctx, *word, category)
+	})
+	return attempted, err
 }
