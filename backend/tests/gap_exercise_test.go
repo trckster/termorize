@@ -597,12 +597,25 @@ func TestGapTelegramRetryHonorsCancellationAfterReadingSnapshot(t *testing.T) {
 	require.Equal(t, 1, tg.Count("sendMessage"))
 }
 
-func TestQuizFindsRareEnabledGapMode(t *testing.T) {
+func TestQuizAndTelegramFindRareEnabledGapMode(t *testing.T) {
 	testkit.Truncate(t)
-	user := testkit.CreateUser(t, testkit.WithSettings(models.UserSettings{MainLearningLanguage: enums.LanguageEn, QuizExerciseTypes: []enums.ExerciseType{enums.ExerciseTypeGapTyped}}))
+	user := testkit.CreateUser(t, testkit.WithSettings(models.UserSettings{
+		MainLearningLanguage: enums.LanguageEn, TimeZone: "UTC",
+		QuizExerciseTypes:     []enums.ExerciseType{enums.ExerciseTypeGapTyped},
+		TelegramExerciseTypes: []enums.ExerciseType{enums.ExerciseTypeGapTyped},
+		Telegram:              models.UserTelegramSettings{DailyQuestionsCount: 2, DailyQuestionsEnabled: true, DailyQuestionsSchedule: []models.UserTelegramQuestionsScheduleItem{{From: "09:00", To: "18:00"}}},
+	}))
 	for i := range 100 {
 		exerciseSeedVocabulary(t, user.ID, fmt.Sprintf("word%d", i), fmt.Sprintf("parola%d", i), enums.LanguageEn, enums.LanguageIt)
 	}
+	const hook = "test:count_unavailable_quiz_queries"
+	queries := 0
+	require.NoError(t, db.DB.Callback().Query().After("gorm:query").Register(hook, func(*gorm.DB) { queries++ }))
+	t.Cleanup(func() { require.NoError(t, db.DB.Callback().Query().Remove(hook)) })
+	unavailable := testkit.AuthedRequest(t, user, http.MethodPost, "/api/exercises/random", nil)
+	testkit.RequireStatus(t, unavailable, http.StatusUnprocessableEntity)
+	require.Contains(t, unavailable.Body.String(), "no exercise type available")
+	require.Less(t, queries, 10, "unavailable types must not load each word separately")
 	target := exerciseSeedVocabulary(t, user.ID, "break the ice", "rompere il ghiaccio", enums.LanguageEn, enums.LanguageIt)
 	exerciseSetTranslationKnowledge(t, target.ID, 80)
 	mockGap(t, idiomGap, "bite the bullet", "cut corners", "hit the sack")
@@ -611,4 +624,9 @@ func TestQuizFindsRareEnabledGapMode(t *testing.T) {
 	var exercise gapQuestion
 	testkit.DecodeJSON(t, rec, &exercise)
 	require.Equal(t, enums.ExerciseTypeGapTyped, exercise.Type)
+
+	require.Equal(t, 1, services.GenerateExercises(user, time.Now()))
+	var pending models.Exercise
+	require.NoError(t, db.DB.Where("user_id = ? AND status = ?", user.ID, enums.ExerciseStatusPending).Take(&pending).Error)
+	require.Equal(t, enums.ExerciseTypeGapTyped, pending.Type)
 }

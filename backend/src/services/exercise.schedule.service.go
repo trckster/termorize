@@ -76,7 +76,7 @@ func GenerateExercises(user models.User, targetDate time.Time) int {
 		candidateLimit = requestedExercisesCount
 	}
 
-	vocabularyIDs, err := getEligibleVocabularyIDs(user.ID, candidateLimit)
+	vocabularyIDs, err := exerciseCandidateIDs(db.DB, user.ID, candidateLimit, candidateFilter{telegram: true})
 	if err != nil {
 		logger.L().Errorw("failed to select vocabulary for exercises", "user_id", user.ID, "error", err)
 		return 0
@@ -326,7 +326,7 @@ func createReplacementPendingExerciseWithoutDescription(tx *gorm.DB, userID uint
 }
 
 func createReplacementPendingExerciseWithConfig(tx *gorm.DB, userID uint, when time.Time, excludeAudio, excludeDescription bool) (bool, error) {
-	vocabularyIDs, err := getEligibleVocabularyIDsWithDB(tx, userID, 64)
+	vocabularyIDs, err := exerciseCandidateIDs(tx, userID, 64, candidateFilter{telegram: true, excludeAudio: excludeAudio, excludeGenerated: excludeDescription})
 	if err != nil {
 		return false, err
 	}
@@ -347,7 +347,7 @@ func createReplacementPendingExerciseWithConfig(tx *gorm.DB, userID uint, when t
 
 // Keep the planned exercise and its delivery time, replacing only its content.
 func replacePendingExerciseVocabulary(tx *gorm.DB, exercise models.Exercise) (bool, error) {
-	vocabularyIDs, err := getEligibleVocabularyIDsWithDB(tx, exercise.UserID, 64)
+	vocabularyIDs, err := exerciseCandidateIDs(tx, exercise.UserID, 64, candidateFilter{telegram: true})
 	if err != nil {
 		return false, err
 	}
@@ -357,7 +357,7 @@ func replacePendingExerciseVocabulary(tx *gorm.DB, exercise models.Exercise) (bo
 		if err != nil {
 			return false, err
 		}
-		availableTypes, err := buildExerciseOptionsByTypeWithDB(tx, exercise.UserID, vocabulary, true)
+		availableTypes, err := buildExerciseOptionsByTypeWithDB(tx, exercise.UserID, vocabulary, true, vocabulary.User.Settings.TelegramExerciseTypes)
 		if err != nil {
 			return false, err
 		}
