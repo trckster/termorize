@@ -25,3 +25,4 @@ fi
 "$tools/apksigner" verify --verbose --print-certs "$apk"
 "$tools/zipalign" -c 4 "$apk"
 sha256sum "$apk"
+node stage-release.mjs "${1:-}"

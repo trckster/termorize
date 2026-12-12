@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { isAndroid } from '@/lib/android'
+import AndroidUpdateDialog from '@/components/AndroidUpdateDialog.vue'
 import { onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -67,6 +68,7 @@ onBeforeUnmount(() => {
                     <Button class="min-h-12" @click="retry">{{ t.commonRetry }}</Button>
                 </main>
                 <router-view v-else />
+                <AndroidUpdateDialog v-if="isAndroid" />
             </div>
         </TooltipProvider>
     </ToastProvider>

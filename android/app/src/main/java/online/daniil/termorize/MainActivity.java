@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -30,7 +31,8 @@ public final class MainActivity extends Activity {
     private static final String HOME = "https://" + HOST + "/";
     private WebView web;
     private FrameLayout root;
-    private WebMessagePort themePort;
+    private WebMessagePort appPort;
+    private final AppUpdater updater = new AppUpdater(this);
 
     @Override
     protected void onCreate(Bundle state) {
@@ -140,22 +142,31 @@ public final class MainActivity extends Activity {
         }
 
         @Override
-        public void onPageFinished(WebView view, String url) {
-            if (themePort != null) {
-                themePort.close();
-                themePort = null;
+        public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            if (appPort != null) {
+                updater.connect(null);
+                appPort.close();
+                appPort = null;
             }
-            if (!url.startsWith(HOME)) return;
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            // A pushState navigation can also finish a page, but keeps the same document.
+            if (appPort != null || !url.startsWith(HOME)) return;
             WebMessagePort[] ports = view.createWebMessageChannel();
-            themePort = ports[0];
-            themePort.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
+            appPort = ports[0];
+            appPort.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
                 @Override
                 public void onMessage(WebMessagePort port, WebMessage message) {
-                    String color = message.getData();
-                    if (color != null && color.matches("#[0-9a-f]{6}")) setBarColor(Color.parseColor(color));
+                    if (port != appPort) return;
+                    String data = message.getData();
+                    if (data != null && data.matches("#[0-9a-f]{6}")) setBarColor(Color.parseColor(data));
+                    else updater.handle(data);
                 }
             });
-            view.postWebMessage(new WebMessage("system-bars", new WebMessagePort[]{ports[1]}), Uri.parse(HOME));
+            view.postWebMessage(new WebMessage("termorize", new WebMessagePort[]{ports[1]}), Uri.parse(HOME));
+            updater.connect(appPort);
 
             // Back must never replay a completed Telegram authorization.
             if (url.startsWith(HOME + "login/telegram/callback")) view.clearHistory();
@@ -195,7 +206,14 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == AppUpdater.INSTALL_PERMISSION) updater.permissionResult();
+    }
+
+    @Override
     protected void onPause() {
+        updater.setResumed(false);
         super.onPause();
         web.onPause();
         CookieManager.getInstance().flush();
@@ -205,11 +223,13 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        updater.setResumed(true);
     }
 
     @Override
     protected void onDestroy() {
-        if (themePort != null) themePort.close();
+        updater.destroy();
+        if (appPort != null) appPort.close();
         root.removeView(web);
         web.destroy();
         super.onDestroy();

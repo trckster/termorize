@@ -4,3 +4,5 @@ local.properties
 *.jks
 *.keystore
 *.apk
+releases/
+*.p12

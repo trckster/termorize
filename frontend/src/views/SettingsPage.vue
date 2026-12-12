@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { androidUpdate, checkForUpdates, isAndroid } from '@/lib/android'
 import { Loader2, TriangleAlert } from '@lucide/vue'
 import { settingsApi } from '@/api/settings'
 import { useToast } from '@/composables/useToast'
@@ -80,6 +81,24 @@ const guestExpiresAt = computed(() => user.value?.guest_expires_at ?? null)
             <fieldset :disabled="isSaving" class="min-w-0 space-y-4 sm:space-y-6" :aria-busy="isSaving">
                 <legend class="sr-only">{{ t.settingsTitle }}</legend>
                 <SettingsCommonSection ref="commonSection" :user="user" />
+                <Card v-if="isAndroid && androidUpdate">
+                    <CardHeader>
+                        <CardTitle>{{ t.androidUpdates }}</CardTitle>
+                        <CardDescription>Termorize {{ androidUpdate.installed }}</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            class="min-h-12 w-full sm:w-auto"
+                            :disabled="hasChanges || androidUpdate.status === 'checking'"
+                            @click="checkForUpdates"
+                        >
+                            <Loader2 v-if="androidUpdate.status === 'checking'" class="motion-safe:animate-spin" />
+                            {{ androidUpdate.status === 'checking' ? t.androidChecking : t.androidCheck }}
+                        </Button>
+                    </CardContent>
+                </Card>
                 <SettingsAppearanceSection />
                 <SettingsLanguagesSection ref="languagesSection" :settings="userSettings" />
                 <SettingsTelegramSection

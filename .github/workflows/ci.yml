@@ -46,8 +46,19 @@ jobs:
           java-version: '21'
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       - run: sdkmanager "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0"
-      - run: ./gradlew :app:assembleRelease :app:lintRelease
+      - run: ./gradlew :app:lintRelease
         working-directory: android
+      - name: Sign a test release and verify both download endpoints
+        run: |
+          XDG_DATA_HOME="$RUNNER_TEMP/test-signing" ./android/build-apk.sh "CI test release"
+          image=$(awk '/^FROM nginx:/ {print $2}' frontend/Dockerfile)
+          docker run --detach --rm --name android-release --add-host backend:127.0.0.1 \
+            -p 127.0.0.1:19073:80 \
+            -v "$PWD/frontend/nginx.conf:/etc/nginx/conf.d/default.conf:ro" \
+            -v "$PWD/android/releases:/srv/termorize-android:ro" "$image"
+          trap 'docker stop android-release' EXIT
+          curl --retry 5 --retry-connrefused --fail --silent --show-error http://127.0.0.1:19073/api/android/latest
+          node android/check-release.mjs http://127.0.0.1:19073
 
   backend:
     runs-on: ubuntu-latest

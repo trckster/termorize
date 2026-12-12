@@ -24,6 +24,8 @@ services:
         VITE_API_URL: ${VITE_API_URL:-/api}
         VITE_BOT_USERNAME: ${VITE_BOT_USERNAME}
         VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
+    volumes:
+      - ${ANDROID_RELEASE_DIR:-./android/releases}:/srv/termorize-android:ro
     depends_on:
       - backend
     expose:

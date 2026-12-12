@@ -193,3 +193,30 @@ test('Telegram Mini App can preview a shared collection when session restoration
         page.frameLocator('iframe').getByRole('heading', { name: 'Shared vocabulary collection' })
     ).toBeVisible()
 })
+
+test.describe('Android web clients', () => {
+    test.use({
+        viewport: { width: 390, height: 844 },
+        userAgent: 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/133.0.0.0 Mobile Safari/537.36',
+    })
+
+    for (const telegram of [false, true]) {
+        test(`${telegram ? 'Telegram Mini App' : 'mobile browser'} hides APK updates`, async ({ page }) => {
+            const requests: string[] = []
+            page.on('request', (request) => {
+                if (request.url().includes('/api/android/')) requests.push(request.url())
+            })
+            await page.route('https://telegram.org/js/telegram-web-app.js', (route) =>
+                route.fulfill({
+                    contentType: 'application/javascript',
+                    body: telegram ? `window.Telegram = { WebApp: { initData: '${initData}' } }` : '',
+                })
+            )
+            if (!telegram) await page.context().addCookies([{ url: appURL, name: 'auth', value: session }])
+            await page.goto(`${appURL}/settings`)
+            await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+            await expect(page.getByRole('button', { name: 'Check for updates' })).toHaveCount(0)
+            expect(requests).toEqual([])
+        })
+    }
+})
