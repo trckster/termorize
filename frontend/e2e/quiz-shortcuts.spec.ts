@@ -30,7 +30,14 @@ const matchCards: ExerciseMatchCard[] = pairs.flatMap((words, index) =>
 const matchExercise: RandomExercise = { ...audioExercise, type: 'match/pairs', cards: matchCards }
 
 async function setup(page: Page, exercise: RandomExercise, locale = 'en') {
-    const calls = { audio: 0, answers: [] as string[], matches: [] as MatchPairAttempt[][] }
+    const calls = {
+        questions: 0,
+        ignores: 0,
+        status: 'inProgress',
+        audio: 0,
+        answers: [] as string[],
+        matches: [] as MatchPairAttempt[][],
+    }
     const user = {
         id: 1,
         username: 'learner',
@@ -72,8 +79,16 @@ async function setup(page: Page, exercise: RandomExercise, locale = 'en') {
             return route.fulfill({
                 json: { collection_id: 'demo', collection_title: 'Practice', vocabulary_ids: ['vocabulary'] },
             })
-        if (path === '/api/exercises/random' || path === '/api/collections/demo/practice/exercises')
+        if (path === '/api/exercises/random' || path === '/api/collections/demo/practice/exercises') {
+            calls.questions++
             return route.fulfill({ json: exercise })
+        }
+        if (path === '/api/exercises/by-ids')
+            return route.fulfill({ json: [{ id: exercise.exercise_id, status: calls.status }] })
+        if (path.endsWith('/ignore')) {
+            calls.ignores++
+            return route.fulfill({ json: {} })
+        }
         if (path.endsWith('/pronunciation')) {
             calls.audio++
             return route.fulfill({ contentType: 'audio/mpeg', body: 'test audio' })
@@ -367,4 +382,54 @@ test('quiz progress stays steady while the next question loads and the label rot
     release()
     await expect(input).toBeVisible()
     await expect(progress).toHaveAttribute('aria-valuenow', '20')
+})
+
+for (const path of ['/quiz', '/collections/demo/practice']) {
+    test(`reload preserves the question and draft on ${path}`, async ({ page }) => {
+        const calls = await setup(page, audioExercise)
+        await page.goto(path)
+        const input = page.getByRole('textbox')
+        await input.fill('una fore')
+        await page.reload()
+        await expect(input).toHaveValue('una fore')
+        expect(calls.questions).toBe(1)
+        expect(calls.ignores).toBe(0)
+        calls.status = 'ignored'
+        await page.reload()
+        await expect(input).toHaveValue('')
+        expect(calls.questions).toBe(2)
+    })
+}
+
+test('reload keeps resolved pairs and their attempts', async ({ page }) => {
+    const calls = await setup(page, matchExercise)
+    await page.goto('/quiz')
+    const card = (name: string) => page.getByRole('group').getByRole('button', { name, exact: true })
+    for (const [index, words] of pairs.entries()) {
+        for (const word of words) await card(word).click()
+        if (index === pairs.length - 1) break
+        await expect(card(words[0]!)).toBeDisabled()
+        if (index === 0) {
+            await page.reload()
+            await expect(card(words[0]!)).toBeDisabled()
+        }
+    }
+    await expect.poll(() => calls.matches[0]?.length).toBe(pairs.length)
+    expect(calls.questions).toBe(1)
+})
+
+test('reload keeps chosen letters and advances from feedback only once', async ({ page }) => {
+    const calls = await setup(page, { ...audioExercise, type: 'characters/direct', options: ['a', 'b', 'c'] })
+    await page.goto('/quiz')
+    const letter = (name: string) => page.getByRole('group').getByRole('button', { name, exact: true })
+    await letter('b').click()
+    await page.reload()
+    await expect(letter('b')).toBeDisabled()
+    await letter('a').click()
+    await letter('c').click()
+    await expect(letter('c')).toBeHidden()
+    await page.reload()
+    await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '20')
+    expect(calls.answers).toEqual(['bac'])
+    expect(calls.questions).toBe(2)
 })
