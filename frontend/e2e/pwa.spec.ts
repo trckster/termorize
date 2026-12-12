@@ -327,7 +327,7 @@ test.describe('pull to refresh', () => {
         await launchStandalone(page)
         await page.goto('/settings')
         const indicator = page.locator('.pull-refresh-active')
-        await expect(indicator).toBeAttached()
+        await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
         const session = await page.context().newCDPSession(page)
         const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', y?: number) =>
             session.send('Input.dispatchTouchEvent', { type, touchPoints: y ? [{ x: 30, y }] : [] })
@@ -335,16 +335,6 @@ test.describe('pull to refresh', () => {
             await touch('touchStart', 210)
             await touch('touchMove', 210 + distance)
         }
-
-        await page.evaluate(() => {
-            document.body.style.minHeight = '200vh'
-            window.scrollTo(0, 300)
-        })
-        await pull(70)
-        await touch('touchEnd')
-        await expect(indicator).toHaveCSS('opacity', '0')
-        await page.reload()
-        await expect(indicator).toBeAttached()
 
         await pull(49)
         await expect(indicator).toHaveCSS('opacity', '0.98')
@@ -363,5 +353,14 @@ test.describe('pull to refresh', () => {
                 () => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).type
             )
         ).toBe('reload')
+
+        await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+        await page.evaluate(() => {
+            document.body.style.minHeight = '200vh'
+            window.scrollTo(0, 300)
+        })
+        await pull(70)
+        await touch('touchEnd')
+        await expect(indicator).toHaveCSS('opacity', '0')
     })
 })
