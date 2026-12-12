@@ -1,10 +1,24 @@
 <script setup lang="ts">
+import { watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { useI18n } from '@/composables/useI18n'
+import { inAppWindow } from '@/lib/pwa'
+
 const { t } = useI18n()
+const router = useRouter()
+
+// A browser can move the current tab into the app without running navigation guards.
+watch(
+    inAppWindow,
+    (standalone) => {
+        if (standalone) void router.replace({ name: 'translation' })
+    },
+    { immediate: true }
+)
 </script>
 
 <template>
-    <div>
+    <div v-if="!inAppWindow">
         <header class="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
             <h1 class="mb-4 text-2xl font-semibold">{{ t.navAdmin }}</h1>
             <nav :aria-label="t.navAdmin" class="flex gap-2 overflow-x-auto border-b border-border pb-3">

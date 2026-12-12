@@ -1,0 +1,18 @@
+{
+    "id": "/",
+    "name": "Termorize",
+    "short_name": "Termorize",
+    "description": "Translate words, save vocabulary and practice at your own pace.",
+    "lang": "en",
+    "start_url": "/",
+    "scope": "/",
+    "display": "standalone",
+    "background_color": "#fcfdfc",
+    "theme_color": "#216e4a",
+    "related_applications": [{ "platform": "webapp", "url": "/manifest.webmanifest" }],
+    "icons": [
+        { "src": "/icons/termorize-192.png", "sizes": "192x192", "type": "image/png" },
+        { "src": "/icons/termorize-512.png", "sizes": "512x512", "type": "image/png" },
+        { "src": "/icons/termorize-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    ]
+}

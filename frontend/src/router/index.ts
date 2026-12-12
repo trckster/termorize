@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { getTelegramWebAppInitData } from '@/lib/telegram'
+import { inAppWindow } from '@/lib/pwa'
 import { useAuthStore } from '@/stores/auth'
 
 const router = createRouter({
@@ -176,7 +177,7 @@ router.beforeEach(async (to) => {
 
     if (to.meta.requiresAuth && !authStore.isAuthenticated) {
         return '/'
-    } else if (to.meta.requiresAdmin && !authStore.user?.is_admin) {
+    } else if (to.meta.requiresAdmin && (inAppWindow.value || !authStore.user?.is_admin)) {
         return { name: 'translation' }
     } else if (to.meta.guest && authStore.isAuthenticated) {
         return { name: 'translation' }

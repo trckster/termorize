@@ -67,7 +67,7 @@
                         {{ t.navPractice }} <span aria-hidden="true">🎯</span>
                     </router-link>
                     <router-link
-                        v-if="user?.is_admin"
+                        v-if="user?.is_admin && !inAppWindow"
                         to="/admin"
                         :aria-current="route.path.startsWith('/admin') ? 'page' : undefined"
                         :class="[
@@ -129,7 +129,7 @@
                         </div>
 
                         <button
-                            v-if="user?.is_admin"
+                            v-if="user?.is_admin && !inAppWindow"
                             @click="goToAdmin"
                             role="menuitem"
                             class="flex min-h-11 w-full items-center gap-2 rounded-sm px-2 py-2 text-sm font-medium transition-colors hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -179,6 +179,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { inAppWindow } from '@/lib/pwa'
 import { useAuthStore } from '@/stores/auth'
 import { Sun, Moon, ChevronDown, Settings, LogOut, UserRound, Shield } from '@lucide/vue'
 import { ToggleSwitch } from '@/components/ui/toggle-switch'
