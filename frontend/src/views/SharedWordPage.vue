@@ -94,7 +94,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <div class="min-h-screen bg-background text-foreground">
+    <div class="flex min-h-dvh flex-col bg-background text-foreground">
         <header class="pt-safe border-b border-border">
             <div class="mx-auto flex min-h-16 max-w-3xl items-center px-4 sm:px-6">
                 <RouterLink
@@ -105,7 +105,10 @@ onBeforeUnmount(() => {
                 </RouterLink>
             </div>
         </header>
-        <main class="mx-auto max-w-xl px-4 py-10 sm:px-6 sm:py-16">
+        <main
+            class="mx-auto w-full max-w-xl px-4 py-10 sm:px-6 sm:py-16"
+            :class="{ 'flex grow flex-col items-center justify-center text-center': loading || !share }"
+        >
             <div v-if="loading" class="flex items-center gap-3 text-muted-foreground" role="status">
                 <Loader2 class="h-5 w-5 animate-spin motion-reduce:animate-none" />{{ t.vocabularyShareLoading }}
             </div>
