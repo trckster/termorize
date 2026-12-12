@@ -1,0 +1,35 @@
+plugins {
+    id 'com.android.application' version '8.11.2'
+}
+
+android {
+    namespace 'online.daniil.termorize'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'online.daniil.termorize'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    androidResources.ignoreAssetsPattern = "collection-share.png:images:extension-privacy.html"
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/web')
+}
+
+def web = tasks.register('buildWeb', Exec) {
+    workingDir '../../frontend'
+    environment 'VITE_API_URL', '/api'
+    environment 'VITE_BOT_USERNAME', 'termorize_bot'
+    environment 'VITE_SENTRY_DSN', ''
+    commandLine 'pnpm', 'run', 'build', '--mode', 'android',
+        '--outDir', layout.buildDirectory.dir('generated/web').get().asFile, '--emptyOutDir'
+}
+
+tasks.named('preBuild').configure { dependsOn web }

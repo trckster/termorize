@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/ci.yml'
+      - 'android/**'
       - 'backend/**'
       - 'docker-compose.yml'
       - 'frontend/**'
@@ -29,6 +30,19 @@ jobs:
         env:
           VITE_API_URL: /api
           VITE_BOT_USERNAME: termorize_test_bot
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.3'
+      - run: npm install --global pnpm@12.15.0
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - run: sdkmanager "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0"
+      - run: ./gradlew :app:assembleRelease :app:lintRelease
+        working-directory: android
 
   backend:
     runs-on: ubuntu-latest

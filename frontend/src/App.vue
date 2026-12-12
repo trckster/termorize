@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isAndroid } from '@/lib/android'
 import { onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -6,8 +7,12 @@ import ToastProvider from '@/components/ToastProvider.vue'
 import { getLocaleDirection, useI18n } from '@/composables/useI18n'
 import { useTheme } from '@/composables/useTheme'
 import { bindTelegramSettingsButton } from '@/lib/telegram'
+import { useAuthStore } from '@/stores/auth'
+import { Button } from '@/components/ui/button'
 
-const { locale } = useI18n()
+const authStore = useAuthStore()
+const retry = () => window.location.reload()
+const { locale, t } = useI18n()
 const { syncSystemTheme } = useTheme()
 const router = useRouter()
 const isDesignPreview = import.meta.env.DEV && import.meta.env.VITE_DESIGN_PREVIEW === '1'
@@ -54,7 +59,14 @@ onBeforeUnmount(() => {
                         >Preview settings</RouterLink
                     >
                 </div>
-                <router-view />
+                <main
+                    v-if="isAndroid && authStore.connectionFailed"
+                    class="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-5 px-6 text-center"
+                >
+                    <p role="alert">{{ t.androidUnavailable }}</p>
+                    <Button class="min-h-12" @click="retry">{{ t.commonRetry }}</Button>
+                </main>
+                <router-view v-else />
             </div>
         </TooltipProvider>
     </ToastProvider>

@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { isAndroid } from '@/lib/android'
 import { onMounted, ref } from 'vue'
 import { BarChart3, BookOpen, Languages, Send } from '@lucide/vue'
 import { useRouter } from 'vue-router'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import TelegramLogin from '@/components/TelegramLogin.vue'
 import { getTelegramWebAppInitData, isTelegramWebApp } from '@/lib/telegram'
@@ -14,6 +16,7 @@ const authStore = useAuthStore()
 const { t } = useI18n()
 const error = ref<string | null>(null)
 const isLoading = ref(false)
+const isGuestLoading = ref(false)
 const isInsideTelegram = isTelegramWebApp()
 const featureItems = [
     {
@@ -47,6 +50,19 @@ onMounted(() => {
         void startTelegramLogin()
     }
 })
+
+const tryAsGuest = async () => {
+    error.value = null
+    isGuestLoading.value = true
+    try {
+        await authStore.continueAsGuest()
+        await router.replace({ name: 'translation' })
+    } catch (err) {
+        error.value = getErrorMessage(err, t.value.collectionPreviewGuestError)
+    } finally {
+        isGuestLoading.value = false
+    }
+}
 
 const startTelegramLogin = async () => {
     if (isLoading.value) {
@@ -88,7 +104,21 @@ function getErrorMessage(err: unknown, fallback: string): string {
 </script>
 
 <template>
-    <div class="min-h-screen bg-background px-4 py-6 sm:px-6 sm:py-10 lg:px-8">
+    <main v-if="isAndroid" class="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-6 py-10 text-center">
+        <img src="/favicon.svg" alt="" class="mx-auto size-20" />
+        <h1 class="mt-4 text-4xl font-semibold tracking-tight">Termorize</h1>
+        <p class="mt-3 text-base leading-6 text-muted-foreground">{{ t.androidLoginDescription }}</p>
+        <Button class="mt-10 min-h-12" :disabled="isLoading || isGuestLoading" @click="startTelegramLogin">
+            <Send />
+            {{ isLoading ? t.telegramLoginButtonRedirecting : t.telegramLoginButtonVia }}
+        </Button>
+        <Button variant="outline" class="mt-3 min-h-12" :disabled="isLoading || isGuestLoading" @click="tryAsGuest">
+            {{ isGuestLoading ? t.androidGuestLoading : t.collectionPreviewTryGuest }}
+        </Button>
+        <p class="mt-4 text-sm leading-5 text-muted-foreground">{{ t.androidGuestNote }}</p>
+        <p v-if="error" role="alert" class="mt-4 text-sm text-destructive">{{ error }}</p>
+    </main>
+    <div v-else class="min-h-screen bg-background px-4 py-6 sm:px-6 sm:py-10 lg:px-8">
         <div
             class="mx-auto grid min-h-[calc(100vh-5rem)] max-w-6xl items-center gap-8 lg:grid-cols-[minmax(0,1fr)_26rem]"
         >

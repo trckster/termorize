@@ -1,7 +1,10 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { getTelegramWebAppInitData } from '@/lib/telegram'
 import { useAuthStore } from '@/stores/auth'
+import { adminRoutes } from './admin'
 
+// Keep this condition local so Vite can discard the admin and landing page imports.
+const isAndroid = import.meta.env.MODE === 'android'
 const router = createRouter({
     history: createWebHistory(),
     routes: [
@@ -13,7 +16,8 @@ const router = createRouter({
         {
             path: '/',
             name: 'root',
-            component: () => import('@/views/RootView.vue'),
+            component: isAndroid ? () => import('@/views/LoginPage.vue') : () => import('@/views/RootView.vue'),
+            meta: { guest: isAndroid },
         },
         {
             path: '/login',
@@ -90,37 +94,7 @@ const router = createRouter({
                     name: 'settings',
                     component: () => import('@/views/SettingsPage.vue'),
                 },
-                { path: 'users', redirect: '/admin/users' },
-                { path: 'word-audios', redirect: '/admin/word-audios' },
-                {
-                    path: 'admin',
-                    component: () => import('@/views/AdminPage.vue'),
-                    meta: { requiresAdmin: true },
-                    children: [
-                        { path: '', redirect: '/admin/users' },
-                        {
-                            path: 'categorization',
-                            name: 'categorization',
-                            component: () => import('@/views/CategorizationPage.vue'),
-                        },
-                        {
-                            path: 'dictionaries',
-                            name: 'dictionaries',
-                            component: () => import('@/views/DictionariesPage.vue'),
-                        },
-                        { path: 'users', name: 'users', component: () => import('@/views/UsersPage.vue') },
-                        {
-                            path: 'word-audios',
-                            name: 'word-audios',
-                            component: () => import('@/views/WordAudiosPage.vue'),
-                        },
-                        {
-                            path: 'descriptions',
-                            name: 'descriptions',
-                            component: () => import('@/views/DescriptionsPage.vue'),
-                        },
-                    ],
-                },
+                ...(isAndroid ? [] : adminRoutes),
             ],
         },
     ],
@@ -130,7 +104,7 @@ let lastVersionCheck = 0
 const VERSION_CHECK_INTERVAL = 60_000
 
 const hasNewAppVersion = async () => {
-    if (!import.meta.env.PROD || Date.now() - lastVersionCheck < VERSION_CHECK_INTERVAL) {
+    if (isAndroid || !import.meta.env.PROD || Date.now() - lastVersionCheck < VERSION_CHECK_INTERVAL) {
         return false
     }
 
@@ -157,6 +131,7 @@ const hasNewAppVersion = async () => {
 }
 
 router.beforeEach(async (to) => {
+    if (isAndroid && !to.matched.length) return '/'
     if (await hasNewAppVersion()) {
         window.location.assign(to.fullPath)
         return false

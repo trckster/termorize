@@ -67,7 +67,7 @@
                         {{ t.navPractice }} <span aria-hidden="true">🎯</span>
                     </router-link>
                     <router-link
-                        v-if="user?.is_admin"
+                        v-if="adminEnabled && user?.is_admin"
                         to="/admin"
                         :aria-current="route.path.startsWith('/admin') ? 'page' : undefined"
                         :class="[
@@ -129,7 +129,7 @@
                         </div>
 
                         <button
-                            v-if="user?.is_admin"
+                            v-if="adminEnabled && user?.is_admin"
                             @click="goToAdmin"
                             role="menuitem"
                             class="flex min-h-11 w-full items-center gap-2 rounded-sm px-2 py-2 text-sm font-medium transition-colors hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -193,6 +193,7 @@ const { t } = useI18n()
 const { isDark, setDark } = useTheme()
 
 const user = computed(() => authStore.user)
+const adminEnabled = import.meta.env.MODE !== 'android'
 const isMiniApp = isTelegramWebApp()
 const isProfileMenuOpen = ref(false)
 const profileMenuRef = ref<HTMLElement | null>(null)

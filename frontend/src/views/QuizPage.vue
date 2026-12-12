@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isAndroid } from '@/lib/android'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { TriangleAlert, X } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -1667,7 +1668,7 @@ onBeforeUnmount(() => {
                 </template>
             </div>
 
-            <div v-if="quizShortcuts.length > 0" class="mt-6 flex justify-center">
+            <div v-if="!isAndroid && quizShortcuts.length > 0" class="mt-6 flex justify-center">
                 <div
                     class="hidden w-fit grid-cols-[max-content_max-content] items-center gap-x-3 gap-y-2 text-xs text-muted-foreground md:grid"
                 >

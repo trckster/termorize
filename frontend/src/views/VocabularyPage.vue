@@ -11,6 +11,7 @@
                             <Plus class="h-4 w-4 mr-2" />
                             {{ t.vocabularyAddButton }}
                             <Kbd
+                                v-if="!isAndroid"
                                 aria-hidden="true"
                                 class="ml-2 bg-primary-foreground/15 px-1.5 text-[10px] text-primary-foreground ring-1 ring-inset ring-primary-foreground/20"
                                 >Ctrl + E</Kbd
@@ -387,6 +388,7 @@
 </template>
 
 <script setup lang="ts">
+import { isAndroid } from '@/lib/android'
 import VocabularyShare from '@/components/VocabularyShare.vue'
 import PartOfSpeechLabel from '@/components/PartOfSpeechLabel.vue'
 import { vocabularyApi, type VocabularyItem } from '@/api/vocabulary.ts'

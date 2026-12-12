@@ -1,9 +1,11 @@
 # Termorize
 
-A vocabulary trainer for the web and Telegram. Translate, save, practice, and track your progress across devices.
+A vocabulary trainer for Android, the web and Telegram. Translate, save, practice, and track your progress across devices.
 
 **Bot:** [@termorize_bot](https://t.me/termorize_bot)  
 **Website:** [termorize.daniil.online](https://termorize.daniil.online)
+
+**Android:** [Build and install a personal APK](android/README.md)
 
 ![Saved English–Italian vocabulary with mastery progress](docs/pictures/vocabulary.png)
 

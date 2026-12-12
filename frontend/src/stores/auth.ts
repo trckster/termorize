@@ -5,6 +5,7 @@ import { authApi, type TelegramLoginCallbackPayload, type User } from '@/api/aut
 export const useAuthStore = defineStore('auth', () => {
     const user = ref<User | null>(null)
     const isAuthenticated = computed(() => !!user.value)
+    const connectionFailed = ref(false)
     const hasCheckedAuth = ref(false)
 
     const startTelegramLogin = async () => {
@@ -32,7 +33,10 @@ export const useAuthStore = defineStore('auth', () => {
             return user.value
         }
 
-        user.value = await authApi.getCurrentUser().catch(() => null)
+        user.value = await authApi.getCurrentUser().catch((error) => {
+            connectionFailed.value = error.status === 0 || error.status >= 500
+            return null
+        })
         hasCheckedAuth.value = true
         return user.value
     }
@@ -41,6 +45,7 @@ export const useAuthStore = defineStore('auth', () => {
         user,
         isAuthenticated,
         hasCheckedAuth,
+        connectionFailed,
         startTelegramLogin,
         completeTelegramLogin,
         continueAsGuest,

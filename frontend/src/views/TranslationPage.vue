@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isAndroid } from '@/lib/android'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowUpDown, Loader2 } from '@lucide/vue'
 import { settingsApi } from '@/api/settings.ts'
@@ -679,7 +680,7 @@ const handleShortcut = (event: KeyboardEvent) => {
 
 onMounted(() => {
     window.addEventListener('keydown', handleShortcut)
-    if (!isPhoneViewport.value) {
+    if (!isAndroid && !isPhoneViewport.value) {
         void nextTick(() => {
             sourceTextareaRef.value?.focus()
             activeField.value = 'source'
@@ -775,7 +776,7 @@ onBeforeUnmount(() => {
                             />
                         </div>
 
-                        <p class="text-xs leading-5 text-muted-foreground">
+                        <p v-if="!isAndroid" class="text-xs leading-5 text-muted-foreground">
                             {{ t.translationEditKeyboardHint }}
                         </p>
 
@@ -923,13 +924,22 @@ onBeforeUnmount(() => {
             <p v-if="translationSource" class="mt-3 text-center text-xs text-muted-foreground">
                 {{ t.translationSourcePrefix }} {{ translationSourceLabel }}
             </p>
-            <div v-if="isPhoneViewport" class="mt-4 flex justify-center">
+            <div v-if="isAndroid || isPhoneViewport" class="mt-4 flex flex-col justify-center gap-2 sm:flex-row">
                 <Button
                     class="min-h-11 w-full sm:w-auto"
                     @click="saveTranslationToVocabulary"
                     :disabled="isSavingVocabulary || !translationId"
                 >
                     {{ isSavingVocabulary ? t.translationSaving : t.translationSaveToVocabulary }}
+                </Button>
+                <Button
+                    v-if="isAndroid"
+                    variant="outline"
+                    class="min-h-11 w-full sm:w-auto"
+                    :disabled="isSavingVocabulary || !translationId"
+                    @click="openEditableVocabularyDialog"
+                >
+                    {{ t.translationShortcutEditBeforeSave }}
                 </Button>
             </div>
             <div v-else class="mt-4 flex justify-center">

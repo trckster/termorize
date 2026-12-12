@@ -1,3 +1,4 @@
+import { isAndroid } from '@/lib/android'
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -155,6 +156,10 @@ const en = {
     loginHeroTitle: 'Learn words faster across Telegram and the web.',
     loginHeroDescription:
         'Termorize combines translation, your personal vocabulary, practice, statistics, and Telegram automation in one place.',
+    androidLoginDescription: 'Translate words, save them to your vocabulary and practice at your own pace.',
+    androidGuestLoading: 'Creating a temporary account…',
+    androidGuestNote: 'Guest accounts expire after 7 days. Sign in with Telegram to keep your progress across devices.',
+    androidUnavailable: 'Can’t reach Termorize. Check your internet connection and try again.',
     loginTitle: 'Login with Telegram',
     loginDescription: 'Login in Termorize to translate, check vocabulary, exercises, statistics and app settings.',
     loginFeatureTranslateTitle: 'Translate instantly',
@@ -712,6 +717,11 @@ const ru: typeof en = {
     loginHeroTitle: 'Изучай слова быстрее в Telegram и вебе.',
     loginHeroDescription:
         'Termorize объединяет перевод, личный словарь, практику, статистику и Telegram-автоматизацию в одном месте.',
+    androidLoginDescription: 'Переводите слова, сохраняйте их в словарь и занимайтесь в своём темпе.',
+    androidGuestLoading: 'Создаём временный аккаунт…',
+    androidGuestNote:
+        'Гостевой аккаунт действует 7 дней. Войдите через Telegram, чтобы сохранять прогресс на всех устройствах.',
+    androidUnavailable: 'Нет связи с Termorize. Проверьте подключение к интернету и попробуйте ещё раз.',
     loginTitle: 'Войти через Telegram',
     loginDescription: 'Войдите в Termorize для перевода, просмотра словаря, упражнений, статистики и настроек.',
     loginFeatureTranslateTitle: 'Быстрый перевод',
@@ -1287,8 +1297,9 @@ export const getLocaleDirection = (language?: string): 'ltr' | 'rtl' => {
 export function useI18n() {
     const authStore = useAuthStore()
     const route = useRoute()
+    const deviceLanguage = isAndroid ? navigator.language.split('-')[0] : undefined
     const locale = computed<Locale>(() =>
-        route.meta.requiresAdmin ? 'en' : getSupportedLocale(authStore.user?.settings.system_language)
+        route.meta.requiresAdmin ? 'en' : getSupportedLocale(authStore.user?.settings.system_language ?? deviceLanguage)
     )
     const t = computed<Translations>(() => translations[locale.value])
     const saves = (count: number) => formatSaves(count, locale.value)

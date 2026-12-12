@@ -10,6 +10,24 @@ export default ({ mode }: { mode: string }) => {
     return defineConfig({
         plugins: [
             vue(),
+            {
+                name: 'android-bundle',
+                apply: (_, config) => config.mode === 'android',
+                transformIndexHtml(html) {
+                    // Android uses the system font and Telegram OAuth.
+                    return html.replace(/<!-- web-only -->[\s\S]*?<!-- \/web-only -->/, '')
+                },
+                generateBundle(_, bundle) {
+                    for (const chunk of Object.values(bundle)) {
+                        if (chunk.type !== 'chunk') continue
+                        for (const id of chunk.moduleIds) {
+                            if (/\/src\/(api\/admin\.ts|views\/AdminPage\.vue)$/.test(id)) {
+                                this.error(`Unexpected admin module in Android build: ${id}`)
+                            }
+                        }
+                    }
+                },
+            },
             ...(env.TERMORIZE_DESIGN_PREVIEW === '1' ? [designPreview()] : []),
             {
                 name: 'app-version',
