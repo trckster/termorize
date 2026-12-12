@@ -145,12 +145,12 @@ const questionNumber = computed(() =>
                   (state.value === 'question' || state.value === 'feedback' ? (isMatchQuestion.value ? 0 : 1) : 0),
               quizSize.value
           )
-        : Math.min(
-              exerciseIds.value.length + (state.value === 'question' || state.value === 'feedback' ? 1 : 0),
-              quizSize.value
-          )
+        : Math.min(exerciseIds.value.length + (state.value === 'question' ? 1 : 0), quizSize.value)
 )
-const quizProgress = computed(() => (quizSize.value > 0 ? (questionNumber.value / quizSize.value) * 100 : 0))
+const quizProgress = computed<number>((previous) => {
+    if (state.value === 'loading') return currentExercise.value ? (previous ?? 0) : 0
+    return quizSize.value > 0 ? (questionNumber.value / quizSize.value) * 100 : 0
+})
 const matchCardShortcuts = computed(() => createMatchCardShortcuts(currentExercise.value?.cards ?? []))
 const quizShortcuts = computed(() => {
     if (state.value === 'question') {
@@ -205,6 +205,7 @@ const quizShortcuts = computed(() => {
 })
 
 async function startQuiz() {
+    currentExercise.value = null
     state.value = 'loading'
     error.value = null
     emptyState.value = null
@@ -1160,11 +1161,7 @@ onBeforeUnmount(() => {
                     <X class="h-5 w-5" />
                 </button>
             </div>
-            <Progress
-                v-if="state !== 'results'"
-                :model-value="quizProgress"
-                class="mt-2 h-1.5 bg-muted/70"
-            />
+            <Progress v-if="state !== 'results'" :model-value="quizProgress" class="mt-2 h-1.5 bg-muted/70" />
         </div>
 
         <div

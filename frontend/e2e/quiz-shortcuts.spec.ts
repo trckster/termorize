@@ -337,3 +337,34 @@ test('audio shortcut ignores loading and can retry a failed audio request', asyn
     expect(requests).toBe(2)
     expect(calls.answers).toEqual([])
 })
+
+test('quiz progress stays steady while the next question loads and the label rotates', async ({ page }) => {
+    await setup(page, audioExercise)
+    await page.goto('/quiz')
+    const input = page.getByRole('textbox')
+    await expect(input).toBeVisible()
+    const progress = page.getByRole('progressbar')
+    await expect(progress).toHaveAttribute('aria-valuenow', '10')
+
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/api/exercises/random*', async (route) => {
+        await pending
+        await route.fallback()
+    })
+    await input.fill('una foresta')
+    await input.press('Enter')
+    await expect(input).toBeHidden()
+    expect(await progress.getAttribute('aria-valuenow')).toBe('10')
+
+    const label = page.locator('main [aria-hidden="true"][lang]')
+    await expect(label).toHaveText('Loading question…')
+    await expect(progress).toHaveAttribute('aria-valuenow', '10')
+    await expect(label).not.toHaveAttribute('lang', 'en')
+    await expect(label.locator('span').first()).toBeVisible()
+    await expect(label.locator('span')).toHaveCount(0)
+    await expect(progress).toHaveAttribute('aria-valuenow', '10')
+    release()
+    await expect(input).toBeVisible()
+    await expect(progress).toHaveAttribute('aria-valuenow', '20')
+})
