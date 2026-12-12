@@ -650,55 +650,64 @@ func buildMatchPairOptionsWithDB(conn *gorm.DB, userID uint, vocabulary *models.
 		return nil, err
 	}
 
-	byID := make(map[uuid.UUID]exerciseMatchPairCandidate, len(rows))
+	return selectMatchPairs(rows, vocabulary.ID), nil
+}
+
+// Reserve the target, then find disjoint pairs. An earlier choice can be
+// reassigned when two words share a translation and only one has alternatives.
+func selectMatchPairs(rows []exerciseMatchPairCandidate, target uuid.UUID) []exerciseChoiceCandidate {
+	var left, right string
 	for _, row := range rows {
-		byID[row.VocabularyID] = row
-	}
-
-	selected, ok := byID[vocabulary.ID]
-	if !ok {
-		return []exerciseChoiceCandidate{}, nil
-	}
-
-	seenOriginal := map[string]struct{}{
-		normalizeAnswer(selected.OriginalWord): {},
-	}
-	seenTranslation := map[string]struct{}{
-		normalizeAnswer(selected.TranslationWord): {},
-	}
-	selectedRows := []exerciseMatchPairCandidate{selected}
-
-	for _, row := range rows {
-		if row.VocabularyID == vocabulary.ID {
-			continue
-		}
-
-		normalizedOriginal := normalizeAnswer(row.OriginalWord)
-		normalizedTranslation := normalizeAnswer(row.TranslationWord)
-		if strings.TrimSpace(normalizedOriginal) == "" || strings.TrimSpace(normalizedTranslation) == "" {
-			continue
-		}
-		if _, exists := seenOriginal[normalizedOriginal]; exists {
-			continue
-		}
-		if _, exists := seenTranslation[normalizedTranslation]; exists {
-			continue
-		}
-
-		seenOriginal[normalizedOriginal] = struct{}{}
-		seenTranslation[normalizedTranslation] = struct{}{}
-		selectedRows = append(selectedRows, row)
-		if len(selectedRows) == matchPairsVocabularyCount {
+		if row.VocabularyID == target {
+			left, right = normalizeAnswer(row.OriginalWord), normalizeAnswer(row.TranslationWord)
 			break
 		}
 	}
-
-	options := make([]exerciseChoiceCandidate, 0, len(selectedRows))
-	for _, row := range selectedRows {
-		options = append(options, exerciseChoiceCandidate{VocabularyID: row.VocabularyID})
+	if left == "" || right == "" {
+		return nil
 	}
-
-	return options, nil
+	type edge struct {
+		original, translation string
+		id                    uuid.UUID
+	}
+	choices := map[string][]edge{}
+	var originals []string
+	for _, row := range rows {
+		a, b := normalizeAnswer(row.OriginalWord), normalizeAnswer(row.TranslationWord)
+		if a == left || b == right || a == "" || b == "" {
+			continue
+		}
+		if len(choices[a]) == 0 {
+			originals = append(originals, a)
+		}
+		choices[a] = append(choices[a], edge{a, b, row.VocabularyID})
+	}
+	matched := map[string]edge{}
+	var assign func(string, map[string]bool) bool
+	assign = func(original string, seen map[string]bool) bool {
+		for _, option := range choices[original] {
+			if seen[option.translation] {
+				continue
+			}
+			seen[option.translation] = true
+			previous, taken := matched[option.translation]
+			if !taken || assign(previous.original, seen) {
+				matched[option.translation] = option
+				return true
+			}
+		}
+		return false
+	}
+	for _, original := range originals {
+		if assign(original, map[string]bool{}) && len(matched) == matchPairsVocabularyCount-1 {
+			break
+		}
+	}
+	options := []exerciseChoiceCandidate{{VocabularyID: target}}
+	for _, option := range matched {
+		options = append(options, exerciseChoiceCandidate{VocabularyID: option.id})
+	}
+	return options
 }
 
 func buildExerciseOptionsForType(userID uint, vocabulary *models.Vocabulary, exerciseType enums.ExerciseType) ([]exerciseChoiceCandidate, error) {

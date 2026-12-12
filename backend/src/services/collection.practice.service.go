@@ -359,7 +359,7 @@ func createCollectionPracticeMatchExercise(
 			AND v.id IN ?
 			AND original.language = ?
 			AND translated.language = ?
-		ORDER BY (v.id = ?) DESC, RANDOM()
+		ORDER BY RANDOM()
 	`
 
 	var rows []exerciseMatchPairCandidate
@@ -369,35 +369,12 @@ func createCollectionPracticeMatchExercise(
 		collectionVocabularyIDs,
 		translation.Original.Language,
 		translation.Translation.Language,
-		targetVocabulary.ID,
 	).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 
-	seenOriginal := make(map[string]struct{})
-	seenTranslation := make(map[string]struct{})
-	options := make([]exerciseChoiceCandidate, 0, matchPairsVocabularyCount)
-	for _, row := range rows {
-		original := normalizeAnswer(row.OriginalWord)
-		translated := normalizeAnswer(row.TranslationWord)
-		if strings.TrimSpace(original) == "" || strings.TrimSpace(translated) == "" {
-			continue
-		}
-		if _, exists := seenOriginal[original]; exists {
-			continue
-		}
-		if _, exists := seenTranslation[translated]; exists {
-			continue
-		}
-
-		seenOriginal[original] = struct{}{}
-		seenTranslation[translated] = struct{}{}
-		options = append(options, exerciseChoiceCandidate{VocabularyID: row.VocabularyID})
-		if len(options) == matchPairsVocabularyCount {
-			break
-		}
-	}
-	if len(options) != matchPairsVocabularyCount || options[0].VocabularyID != targetVocabulary.ID {
+	options := selectMatchPairs(rows, targetVocabulary.ID)
+	if len(options) != matchPairsVocabularyCount {
 		return nil, ErrNoExerciseTypeAvailable
 	}
 
