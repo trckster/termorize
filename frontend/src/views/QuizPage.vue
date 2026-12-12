@@ -319,6 +319,7 @@ async function loadNextQuestion(excludeAudio: boolean = false): Promise<void> {
         }
         if (apiErr?.status === 422) {
             const unavailable = apiErr.body?.error === 'no exercise type available'
+            if (unavailable && excludeAudio) return loadNextQuestion()
             if (unavailable && isCollectionPractice.value && practiceRound.value) {
                 practiceRound.value.vocabulary_ids.splice(practiceVocabularyIndex.value, 1)
                 if (practiceVocabularyIndex.value < quizSize.value) return loadNextQuestion(excludeAudio)

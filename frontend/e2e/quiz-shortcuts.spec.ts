@@ -74,6 +74,8 @@ async function setup(page: Page, exercise: RandomExercise, locale = 'en', quizTy
     await page.route('https://telegram.org/js/telegram-web-app.js', (route) => route.fulfill({ body: '' }))
     await page.route('/api/**', async (route) => {
         const path = new URL(route.request().url()).pathname
+        if (path.endsWith('/ignore-audio-language') || path.endsWith('/ignored-audio-languages/en'))
+            return route.fulfill({ json: user })
         if (path === '/api/me') return route.fulfill({ json: user })
         if (path === '/api/settings') return route.fulfill({ json: { languages: ['en', 'it', 'ru'] } })
         if (path === '/api/collections/demo/practice')
@@ -532,4 +534,22 @@ test('matching as the only enabled type advances collection practice', async ({ 
     await expect(page.getByRole('button', { name: 'Practice again' })).toBeVisible()
     await expect(page.getByText('1 / 1', { exact: true })).toBeVisible()
     expect(calls.questions).toBe(1)
+})
+
+test('undoing an ignored language retries an audio-only quiz without the temporary exclusion', async ({ page }) => {
+    const calls = await setup(page, { ...audioExercise, show_ignore_language_suggestion: true }, 'en', [
+        'audio/direct',
+        'audio/reversed',
+    ])
+    let excluded = 0
+    await page.route('/api/exercises/random', (route) => {
+        if (!route.request().postDataJSON().exclude_audio) return route.fallback()
+        excluded++
+        return route.fulfill({ status: 422, json: { error: 'no exercise type available' } })
+    })
+    await page.goto('/quiz')
+    await page.getByText(/Don't send me audio/).click()
+    await page.getByText(/Undo: remove/).click()
+    await expect.poll(() => calls.questions).toBe(2)
+    expect(excluded).toBe(1)
 })

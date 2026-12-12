@@ -4,7 +4,7 @@ import { Send, Monitor } from '@lucide/vue'
 import type { UserSettings } from '@/api/auth'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useI18n } from '@/composables/useI18n'
-import { exerciseLabels, exerciseTypes, type ExerciseType } from '@/lib/exerciseTypes'
+import { exerciseGroups, type ExerciseType } from '@/lib/exerciseTypes'
 
 const props = defineProps<{ settings?: UserSettings }>()
 const { t } = useI18n()
@@ -13,11 +13,23 @@ const sections = [
     { key: 'quiz_exercise_types', title: 'settingsExerciseQuiz', icon: Monitor },
 ] as const
 
+type Group = (typeof exerciseGroups)[number]['label']
+
+function selectedGroups(types?: ExerciseType[]): Group[] {
+    return exerciseGroups
+        .filter((group) => !types || group.types.some((type) => types.includes(type)))
+        .map((group) => group.label)
+}
+
 function selections() {
     return {
-        telegram_exercise_types: [...(props.settings?.telegram_exercise_types ?? exerciseTypes)],
-        quiz_exercise_types: [...(props.settings?.quiz_exercise_types ?? exerciseTypes)],
+        telegram_exercise_types: selectedGroups(props.settings?.telegram_exercise_types),
+        quiz_exercise_types: selectedGroups(props.settings?.quiz_exercise_types),
     }
+}
+
+function selectedTypes(groups: Group[]): ExerciseType[] {
+    return exerciseGroups.filter((group) => groups.includes(group.label)).flatMap((group) => [...group.types])
 }
 
 const selected = ref(selections())
@@ -31,12 +43,16 @@ watch(
 const changes = computed(() => {
     const saved = selections()
     const changed = sections.some(({ key }) =>
-        exerciseTypes.some((type) => selected.value[key].includes(type) !== saved[key].includes(type))
+        exerciseGroups.some(({ label }) => selected.value[key].includes(label) !== saved[key].includes(label))
     )
-    return changed ? selected.value : null
+    if (!changed) return null
+    return {
+        telegram_exercise_types: selectedTypes(selected.value.telegram_exercise_types),
+        quiz_exercise_types: selectedTypes(selected.value.quiz_exercise_types),
+    }
 })
 
-function isLast(types: ExerciseType[], type: ExerciseType) {
+function isLast(types: Group[], type: Group) {
     return types.length === 1 && types[0] === type
 }
 
@@ -57,26 +73,26 @@ defineExpose({ changes })
                             <component :is="icon" class="size-4 text-primary" aria-hidden="true" />
                             {{ t[title] }}
                             <span class="ml-auto text-sm font-normal tabular-nums text-muted-foreground"
-                                >{{ selected[key].length }} / {{ exerciseTypes.length }}</span
+                                >{{ selected[key].length }} / {{ exerciseGroups.length }}</span
                             >
                         </span>
                     </legend>
                     <label
-                        v-for="type in exerciseTypes"
-                        :key="type"
+                        v-for="{ label } in exerciseGroups"
+                        :key="label"
                         class="-mx-2 flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 text-sm hover:bg-muted/60 has-[:disabled]:cursor-default md:min-h-9"
                     >
                         <input
                             v-model="selected[key]"
                             type="checkbox"
-                            :value="type"
-                            :disabled="isLast(selected[key], type)"
+                            :value="label"
+                            :disabled="isLast(selected[key], label)"
                             class="size-4 shrink-0 cursor-inherit accent-primary"
                         />
-                        {{ t[exerciseLabels[type]] }}
+                        {{ t[label] }}
                     </label>
                 </fieldset>
-            </div></CardContent
-        >
+            </div>
+        </CardContent>
     </Card>
 </template>

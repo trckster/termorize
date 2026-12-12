@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"termorize/src/config"
 	"termorize/src/data/db"
@@ -44,13 +45,16 @@ func IsDescriptionLanguageEligible(userID uint, language enums.Language) (bool, 
 	return descriptionLanguageEligible(user.Settings, language), nil
 }
 
-func lockDescriptionLanguageEligibility(tx *gorm.DB, userID uint, language enums.Language) (bool, error) {
+func lockDescriptionEligibility(tx *gorm.DB, userID uint, language enums.Language, kind enums.ExerciseType, checkQuizTypes bool) (bool, error) {
 	var user models.User
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 		Select("settings").
 		Where("id = ?", userID).
 		Take(&user).Error; err != nil {
 		return false, err
+	}
+	if checkQuizTypes && !slices.Contains(user.Settings.QuizExerciseTypes, kind) {
+		return false, nil
 	}
 	return descriptionLanguageEligible(user.Settings, language), nil
 }

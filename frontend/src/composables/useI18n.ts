@@ -301,7 +301,8 @@ const en = {
 
     // Settings - Telegram section
     settingsExerciseTypes: 'Exercise types',
-    settingsExerciseHint: 'Select at least one exercise type for each section.',
+    settingsExerciseCharacters: 'Build a word',
+    settingsExerciseHint: 'Each choice applies to both directions. Select at least one type per section.',
     settingsExerciseBot: 'Telegram bot',
     settingsExerciseQuiz: 'Online quiz',
     quizNoExerciseTypes: 'No exercises are available for this selection. Enable more exercise types in Settings.',
@@ -906,7 +907,8 @@ const ru: typeof en = {
 
     // Settings - Telegram section
     settingsExerciseTypes: 'Типы заданий',
-    settingsExerciseHint: 'Выберите хотя бы один тип задания в каждой секции.',
+    settingsExerciseCharacters: 'Собрать слово',
+    settingsExerciseHint: 'Выбор действует в обоих направлениях. Оставьте хотя бы один тип задания в каждой секции.',
     settingsExerciseBot: 'Telegram-бот',
     settingsExerciseQuiz: 'Онлайн-квиз',
     quizNoExerciseTypes: 'Для выбранных типов нет доступных заданий. Включите другие типы в настройках.',

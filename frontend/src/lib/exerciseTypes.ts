@@ -18,4 +18,13 @@ export const exerciseLabels = {
     'match/pairs': 'exerciseTypeMatchPairs',
 } as const satisfies Record<ExerciseType, string>
 
-export const exerciseTypes = Object.keys(exerciseLabels) as ExerciseType[]
+export const exerciseGroups = [
+    { label: 'exerciseTypeBasicDirect', types: ['basic/direct', 'basic/reversed'] },
+    { label: 'exerciseTypeChoiceDirect', types: ['choice/direct', 'choice/reversed'] },
+    { label: 'settingsExerciseCharacters', types: ['characters/direct', 'characters/reversed'] },
+    { label: 'exerciseTypeAudioDirect', types: ['audio/direct', 'audio/reversed'] },
+    { label: 'exerciseTypeDescriptionDirect', types: ['description/direct', 'description/reversed'] },
+    { label: 'exerciseTypeGapChoice', types: ['gap/choice'] },
+    { label: 'exerciseTypeGapTyped', types: ['gap/typed'] },
+    { label: 'exerciseTypeMatchPairs', types: ['match/pairs'] },
+] as const satisfies readonly { label: string; types: readonly ExerciseType[] }[]

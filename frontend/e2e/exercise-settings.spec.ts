@@ -39,12 +39,25 @@ test('exercise preferences start enabled and persist independently', async ({ pa
     const card = page.locator('#exercise-preferences')
     const bot = card.getByRole('group', { name: /Telegram-бот/ })
     const quiz = card.getByRole('group', { name: /Онлайн-квиз/ })
-    await expect(card.locator('input:checked')).toHaveCount(26)
+    await expect(card.locator('input:checked')).toHaveCount(16)
     await bot.getByLabel('Аудио', { exact: true }).uncheck()
-    await bot.getByLabel('Обратное аудио').uncheck()
+    await expect(card.getByText(/обратн|наоборот/i)).toHaveCount(0)
+    await quiz.getByLabel('4 варианта').uncheck()
     await quiz.getByLabel('Найти пары').uncheck()
     await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Сохранить', exact: true })).toHaveCount(0)
+    expect(user.settings).toMatchObject({
+        telegram_exercise_types: expect.arrayContaining(['choice/direct', 'choice/reversed']),
+        quiz_exercise_types: expect.arrayContaining(['audio/direct', 'audio/reversed']),
+    })
+    for (const direction of ['direct', 'reversed']) {
+        expect(user.settings).not.toMatchObject({
+            telegram_exercise_types: expect.arrayContaining(['audio/' + direction]),
+        })
+        expect(user.settings).not.toMatchObject({
+            quiz_exercise_types: expect.arrayContaining(['choice/' + direction]),
+        })
+    }
     await page.reload()
     await expect(bot.getByLabel('Аудио', { exact: true })).not.toBeChecked()
     await expect(quiz.getByLabel('Аудио', { exact: true })).toBeChecked()
@@ -52,7 +65,7 @@ test('exercise preferences start enabled and persist independently', async ({ pa
     await expect(bot.getByLabel('Найти пары')).toBeChecked()
     await page.mouse.move(0, 0)
     await card.screenshot({ path: testInfo.outputPath('desktop.png') })
-    await page.setViewportSize({ width: 390, height: 1700 })
+    await page.setViewportSize({ width: 390, height: 1300 })
     await card.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
     await card.screenshot({ path: testInfo.outputPath('mobile.png') })
     await page.setViewportSize({ width: 390, height: 844 })

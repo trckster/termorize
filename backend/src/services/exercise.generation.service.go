@@ -245,7 +245,7 @@ func createWebExercise(
 				}
 			}
 		} else if isDescriptionExerciseType(exerciseType) {
-			eligible, eligibilityErr := lockDescriptionLanguageEligibility(tx, userID, language)
+			eligible, eligibilityErr := lockDescriptionEligibility(tx, userID, language, exerciseType, len(requested) == 0)
 			if eligibilityErr != nil {
 				return eligibilityErr
 			}
