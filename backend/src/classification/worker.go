@@ -15,6 +15,17 @@ import (
 
 type Decide func(context.Context, string, enums.Language) (enums.PartOfSpeech, error)
 
+var ErrBusy = errors.New("categorization is already in progress")
+var ErrUnavailable = errors.New("categorization worker is unavailable")
+
+type Stats struct {
+	Active     bool  `json:"active"`
+	Queued     int   `json:"queued"`
+	Processed  int64 `json:"processed"`
+	Failed     int64 `json:"failed"`
+	ScanFailed bool  `json:"scan_failed"`
+}
+
 type task struct {
 	id       uuid.UUID
 	attempts int
@@ -34,6 +45,49 @@ type Worker struct {
 	stopped                          bool
 	wake                             chan struct{}
 	running                          atomic.Bool
+	processed, failed                int64
+	scanFailed                       bool
+}
+
+func (w *Worker) Stats() Stats {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return Stats{Active: !w.stopped && (w.sweeping || len(w.pending) > 0), Queued: len(w.pending), Processed: w.processed, Failed: w.failed, ScanFailed: w.scanFailed}
+}
+
+func (w *Worker) Restart(ctx context.Context) error {
+	store, ok := w.store.(interface{ ResetUnknown(context.Context) error })
+	if !ok {
+		return ErrUnavailable
+	}
+	w.mu.Lock()
+	if w.stopped {
+		w.mu.Unlock()
+		return ErrUnavailable
+	}
+	if w.sweeping || len(w.pending) > 0 {
+		w.mu.Unlock()
+		return ErrBusy
+	}
+	// Reserve the sweep without blocking word creation during the database update.
+	w.sweeping = true
+	w.mu.Unlock()
+
+	err := store.ResetUnknown(ctx)
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if err != nil || w.stopped {
+		w.sweeping = false
+		if err != nil {
+			return err
+		}
+		return ErrUnavailable
+	}
+	w.processed, w.failed, w.scanFailed = 0, 0, false
+	w.sweepRequested = true
+	w.signal()
+	return nil
 }
 
 func NewWorker(store Store, decide Decide) *Worker {
@@ -167,6 +221,7 @@ func (w *Worker) runSafely(ctx context.Context, stopAfterSweep bool) (err error)
 			if !sweep {
 				w.mu.Lock()
 				w.sweeping = false
+				w.scanFailed = scanErr != nil
 				w.mu.Unlock()
 				logger.L().Infow("classification sweep finished", "scan_failed", scanErr != nil)
 			}
@@ -195,7 +250,7 @@ func (w *Worker) runSafely(ctx context.Context, stopAfterSweep bool) (err error)
 		w.mu.Unlock()
 		if item != nil {
 			attemptCtx, cancel := context.WithTimeout(ctx, w.timeout)
-			err := w.process(attemptCtx, item.id)
+			attempted, err := w.process(attemptCtx, item.id)
 			cancel()
 			w.mu.Lock()
 			item.attempts++
@@ -204,8 +259,12 @@ func (w *Worker) runSafely(ctx context.Context, stopAfterSweep bool) (err error)
 				w.queue = append(w.queue, item)
 			} else {
 				delete(w.pending, item.id)
+				if attempted || err != nil {
+					w.processed++
+				}
 				if err != nil {
 					failedWords++
+					w.failed++
 				}
 			}
 			w.mu.Unlock()
@@ -243,20 +302,25 @@ func (w *Worker) runSafely(ctx context.Context, stopAfterSweep bool) (err error)
 	return ctx.Err()
 }
 
-func (w *Worker) process(ctx context.Context, id uuid.UUID) error {
-	word, err := w.store.Load(ctx, id)
-	if err != nil || word == nil {
-		return err
-	}
-	if word.PartOfSpeech != nil {
-		return nil
-	}
-	category, err := w.decide(ctx, word.Word, word.Language)
-	if err != nil {
-		return err
-	}
-	if !category.Valid() {
-		return errors.New("classifier returned an invalid category")
-	}
-	return w.store.Save(ctx, *word, category)
+func (w *Worker) process(ctx context.Context, id uuid.UUID) (bool, error) {
+	attempted := false
+	err := w.store.WithClaim(ctx, id, func(store Store) error {
+		word, err := store.Load(ctx, id)
+		if err != nil || word == nil {
+			return err
+		}
+		if word.PartOfSpeech != nil {
+			return nil
+		}
+		attempted = true
+		category, err := w.decide(ctx, word.Word, word.Language)
+		if err != nil {
+			return err
+		}
+		if !category.Valid() {
+			return errors.New("classifier returned an invalid category")
+		}
+		return store.Save(ctx, *word, category)
+	})
+	return attempted, err
 }
