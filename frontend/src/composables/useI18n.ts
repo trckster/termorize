@@ -203,10 +203,32 @@ const en = {
     appGuestNote: 'Guest accounts expire after 7 days.',
     appGuestLoading: 'Creating a guest account…',
     installApp: 'Install Termorize',
-    installAndroid:
-        'Open this page in Chrome. In the three-dot menu, choose “Install and create shortcut” or “Add to Home screen”, then “Install”.',
-    installIos:
-        'Open this page in Safari. Tap Share, then “Add to Home Screen”. Turn on “Open as Web App” if shown and tap “Add”.',
+    installSteps: {
+        ios: [
+            'Tap “Share” in the browser toolbar or menu.',
+            'Scroll down and choose “Add to Home Screen”.',
+            'Turn on “Open as Web App” if shown, then tap “Add”.',
+        ],
+        chrome: [
+            'Open the three-dot menu.',
+            'Choose “Install and create shortcut” or “Add to Home screen”.',
+            'Tap “Install”.',
+        ],
+        firefox: [
+            'Open the three-dot menu and tap “Install”.',
+            'Tap “Add automatically” or drag the icon onto your home screen.',
+        ],
+        samsung: [
+            'Tap the install icon next to the address bar and confirm.',
+            'If there’s no icon, open the menu and choose “Add page to” → “Home screen”.',
+        ],
+        android: ['Open the browser menu.', 'Choose “Install app” or “Add to Home screen” and confirm.'],
+    },
+    installMissing: 'Can’t find the option?',
+    installIosHelp:
+        'Look under “Edit Actions” at the bottom of the share menu. If your browser doesn’t support it, try Safari.',
+    installAndroidHelp:
+        'If this browser has no install option, open the site in another browser such as Chrome or Firefox.',
     installFailed: 'The install prompt couldn’t open. Try installing from your browser menu.',
 
     // Settings page
@@ -772,10 +794,35 @@ const ru: typeof en = {
     appGuestNote: 'Гостевой аккаунт действует 7 дней.',
     appGuestLoading: 'Создаём гостевой аккаунт…',
     installApp: 'Установить Termorize',
-    installAndroid:
-        'Откройте страницу в Chrome. В меню с тремя точками выберите «Установить и создать ярлык» или «Добавить на главный экран», затем «Установить».',
-    installIos:
-        'Откройте страницу в Safari. Нажмите «Поделиться» и «На экран Домой». Если есть пункт «Открывать как веб-приложение», включите его. Нажмите «Добавить».',
+    installSteps: {
+        ios: [
+            'Нажмите «Поделиться» на панели браузера или в меню.',
+            'Прокрутите вниз и выберите «На экран Домой».',
+            'Включите «Открыть как веб-приложение», если есть такой пункт, и нажмите «Добавить».',
+        ],
+        chrome: [
+            'Откройте меню с тремя точками.',
+            'Выберите «Установить и создать ярлык» или «Добавить на главный экран».',
+            'Нажмите «Установить».',
+        ],
+        firefox: [
+            'Откройте меню с тремя точками и нажмите «Установить».',
+            'Нажмите «Добавить автоматически» или перетащите значок на главный экран.',
+        ],
+        samsung: [
+            'Нажмите значок установки у адресной строки и подтвердите установку.',
+            'Если значка нет, откройте меню и выберите «Добавить страницу в» → «Главный экран».',
+        ],
+        android: [
+            'Откройте меню браузера.',
+            'Выберите «Установить приложение» или «Добавить на главный экран» и подтвердите установку.',
+        ],
+    },
+    installMissing: 'Нет такого пункта?',
+    installIosHelp:
+        'Нажмите «Редактировать действия» внизу меню «Поделиться». Если браузер не поддерживает установку, попробуйте Safari.',
+    installAndroidHelp:
+        'Если в браузере нет команды установки, откройте сайт в другом браузере, например в Chrome или Firefox.',
     installFailed: 'Не удалось открыть окно установки. Попробуйте установить приложение через меню браузера.',
 
     // Settings page
@@ -1330,12 +1377,14 @@ export const getLocaleDirection = (language?: string): 'ltr' | 'rtl' => {
         : 'ltr'
 }
 
-export function useI18n() {
+export function useI18n(fallbackLanguage?: string) {
     const authStore = useAuthStore()
     const route = useRoute()
     const deviceLanguage = inAppWindow.value ? navigator.language.split('-')[0] : undefined
     const locale = computed<Locale>(() =>
-        route.meta.requiresAdmin ? 'en' : getSupportedLocale(authStore.user?.settings.system_language ?? deviceLanguage)
+        route.meta.requiresAdmin
+            ? 'en'
+            : getSupportedLocale(authStore.user?.settings.system_language ?? fallbackLanguage ?? deviceLanguage)
     )
     const t = computed<Translations>(() => translations[locale.value])
     const saves = (count: number) => formatSaves(count, locale.value)

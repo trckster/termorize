@@ -11,15 +11,20 @@ export const inAppWindow = ref(standalone.matches || !!(navigator as Navigator &
 const prompt = shallowRef<InstallPrompt>()
 const installed = ref(false)
 const embedded = window.top !== window || isTelegramWebApp()
-const android = /Android/i.test(navigator.userAgent) && !/; wv\)/i.test(navigator.userAgent)
-const ios =
-    /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+const ua = navigator.userAgent
+const android = /Android/i.test(ua) && !/; wv\)/i.test(ua)
+const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 
 export const installMethod = computed(() => {
     if (embedded || installed.value || inAppWindow.value || !window.isSecureContext) return
     if (prompt.value) return 'prompt'
     if (ios) return 'ios'
-    if (android) return 'android'
+    if (!android) return
+    // Browsers such as Samsung Internet also include Chrome in their user agent.
+    if (/SamsungBrowser\//i.test(ua)) return 'samsung'
+    if (/Firefox\//i.test(ua)) return 'firefox'
+    if (/Chrome\/[\d.]+ (?:Mobile )?Safari\/[\d.]+$/i.test(ua)) return 'chrome'
+    return 'android'
 })
 
 export function initPwa() {

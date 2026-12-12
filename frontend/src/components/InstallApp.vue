@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { Download, ChevronUp } from '@lucide/vue'
+import { Download, ChevronUp, Share } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/composables/useI18n'
 import { installMethod, requestInstall } from '@/lib/pwa'
 
-const { t } = useI18n()
+const { t, locale } = useI18n(navigator.language.split('-')[0])
 const expanded = ref(false)
 watch(installMethod, () => {
     expanded.value = false
@@ -25,7 +25,7 @@ async function install() {
 </script>
 
 <template>
-    <div v-if="installMethod || expanded">
+    <div v-if="installMethod || expanded" :lang="locale">
         <button
             v-if="installMethod"
             type="button"
@@ -37,17 +37,45 @@ async function install() {
             <span class="text-sm font-semibold">{{ t.installApp }}</span>
             <component :is="expanded ? ChevronUp : Download" class="size-4 text-muted-foreground" aria-hidden="true" />
         </button>
-        <p v-if="expanded" role="status" class="max-w-prose py-1 text-sm leading-6 text-muted-foreground">
-            {{
-                installMethod === 'ios'
-                    ? t.installIos
-                    : installMethod === 'android'
-                      ? t.installAndroid
-                      : t.installFailed
-            }}
-        </p>
-        <Button v-if="!installMethod" type="button" variant="link" class="px-0" @click="expanded = false">
-            {{ t.close }}
-        </Button>
+        <div v-if="expanded" class="max-w-prose py-1 text-sm leading-6">
+            <template v-if="installMethod && installMethod !== 'prompt'">
+                <ol class="install-steps space-y-1">
+                    <li v-for="(step, index) in t.installSteps[installMethod]" :key="step">
+                        <Share
+                            v-if="installMethod === 'ios' && index === 0"
+                            class="mr-1 inline size-4 align-text-bottom"
+                            aria-hidden="true"
+                        />
+                        {{ step }}
+                    </li>
+                </ol>
+                <details>
+                    <summary
+                        class="w-fit cursor-pointer rounded-sm py-2.5 font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                        {{ t.installMissing }}
+                    </summary>
+                    <p class="text-muted-foreground">
+                        {{ installMethod === 'ios' ? t.installIosHelp : t.installAndroidHelp }}
+                    </p>
+                </details>
+            </template>
+            <template v-else>
+                <p role="status" class="text-muted-foreground">{{ t.installFailed }}</p>
+                <Button type="button" variant="link" class="px-0" @click="expanded = false">{{ t.close }}</Button>
+            </template>
+        </div>
     </div>
 </template>
+
+<style scoped>
+.install-steps {
+    list-style: decimal;
+    padding-inline-start: 1.4rem;
+}
+
+.install-steps li::marker {
+    color: hsl(var(--muted-foreground));
+    font-weight: 600;
+}
+</style>
