@@ -73,4 +73,14 @@ test('exercise preferences start enabled and persist independently', async ({ pa
         await input.uncheck()
     }
     await expect(bot.getByLabel('Найти пары')).toBeDisabled()
+
+    Object.assign(user.settings, { telegram_exercise_types: ['basic/direct'] })
+    await page.reload()
+    await quiz.getByLabel('4 варианта').check()
+    await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Сохранить', exact: true })).toHaveCount(0)
+    expect(user.settings).toMatchObject({
+        telegram_exercise_types: ['basic/direct'],
+        quiz_exercise_types: expect.arrayContaining(['choice/direct', 'choice/reversed']),
+    })
 })

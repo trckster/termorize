@@ -42,14 +42,13 @@ watch(
 
 const changes = computed(() => {
     const saved = selections()
-    const changed = sections.some(({ key }) =>
-        exerciseGroups.some(({ label }) => selected.value[key].includes(label) !== saved[key].includes(label))
-    )
-    if (!changed) return null
-    return {
-        telegram_exercise_types: selectedTypes(selected.value.telegram_exercise_types),
-        quiz_exercise_types: selectedTypes(selected.value.quiz_exercise_types),
+    const updates: Partial<UserSettings> = {}
+    for (const { key } of sections) {
+        if (exerciseGroups.some(({ label }) => selected.value[key].includes(label) !== saved[key].includes(label))) {
+            updates[key] = selectedTypes(selected.value[key])
+        }
     }
+    return Object.keys(updates).length ? updates : null
 })
 
 function isLast(types: Group[], type: Group) {
