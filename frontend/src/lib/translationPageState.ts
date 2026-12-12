@@ -6,8 +6,8 @@ export type EditableVocabularyPair = {
     translation: string
 }
 
-export const getLanguageChangeDirection = (field: TranslationField): TranslationDirection =>
-    field === 'source' ? 'target-to-source' : 'source-to-target'
+export const getLanguageChangeDirection = (field: TranslationField, sourceText: string): TranslationDirection =>
+    field === 'source' && !sourceText.trim() ? 'target-to-source' : 'source-to-target'
 
 export const hasMeaningfulVocabularyEdits = (initialPair: EditableVocabularyPair, editedPair: EditableVocabularyPair) =>
     initialPair.original.trim() !== editedPair.original.trim() ||

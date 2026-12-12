@@ -384,7 +384,7 @@ const retryLastTranslation = () => {
 
 const translateForLanguageChange = (field: TranslationField) => {
     if (translateActiveIdiom()) return
-    const direction = getLanguageChangeDirection(field)
+    const direction = getLanguageChangeDirection(field, sourceText.value)
 
     if (direction === 'source-to-target' && sourceText.value.trim()) {
         invalidateTranslationResult()
