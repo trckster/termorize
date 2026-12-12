@@ -2084,3 +2084,56 @@ func TestCompleteMatchPairsOwnershipIsolation(t *testing.T) {
 	stored := exerciseReload(t, ex.ID)
 	assert.Equal(t, enums.ExerciseStatusInProgress, stored.Status, "B's exercise must be untouched")
 }
+
+func TestExercisePreferencesSeparateQuizAndScheduledTelegram(t *testing.T) {
+	testkit.Truncate(t)
+	user := testkit.CreateUser(t)
+	exerciseSeedVocabulary(t, user.ID, "dog", "Hund", enums.LanguageEn, enums.LanguageDe)
+	payload := authSettingsValidPayload()
+	payload["quiz_exercise_types"] = []string{"basic/reversed"}
+	payload["telegram_exercise_types"] = []string{"basic/direct"}
+	save := func() {
+		t.Helper()
+		rec := testkit.AuthedRequest(t, user, http.MethodPut, "/api/settings", payload)
+		testkit.RequireStatus(t, rec, http.StatusOK)
+		testkit.DecodeJSON(t, rec, &user)
+	}
+	save()
+	require.Equal(t, 1, services.GenerateExercises(user, time.Now()))
+	var pending models.Exercise
+	require.NoError(t, db.DB.Where("user_id = ? AND status = ?", user.ID, enums.ExerciseStatusPending).Take(&pending).Error)
+	require.Equal(t, enums.ExerciseTypeBasicDirect, pending.Type)
+	saveLegacy := authSettingsValidPayload()
+	testkit.RequireStatus(t, testkit.AuthedRequest(t, user, http.MethodPut, "/api/settings", saveLegacy), http.StatusOK)
+	rec := testkit.AuthedRequest(t, user, http.MethodPost, "/api/exercises/random", nil)
+	testkit.RequireStatus(t, rec, http.StatusOK)
+	var quiz struct {
+		Type enums.ExerciseType `json:"type"`
+	}
+	testkit.DecodeJSON(t, rec, &quiz)
+	require.Equal(t, enums.ExerciseTypeBasicReversed, quiz.Type)
+	payload["telegram_exercise_types"] = []string{"characters/direct"}
+	payload["quiz_exercise_types"] = []string{"match/pairs"}
+	save()
+	var replacements []models.Exercise
+	require.NoError(t, db.DB.Where("user_id = ? AND status = ?", user.ID, enums.ExerciseStatusPending).Find(&replacements).Error)
+	require.Len(t, replacements, 1)
+	require.Equal(t, enums.ExerciseTypeCharactersDirect, replacements[0].Type)
+	require.Equal(t, pending.ScheduledFor, replacements[0].ScheduledFor)
+	rec = testkit.AuthedRequest(t, user, http.MethodPost, "/api/exercises/random", nil)
+	testkit.RequireStatus(t, rec, http.StatusUnprocessableEntity)
+	require.Contains(t, rec.Body.String(), "no exercise type available")
+}
+
+func TestExercisePreferencesRejectInvalidLists(t *testing.T) {
+	testkit.Truncate(t)
+	user := testkit.CreateUser(t)
+	for _, key := range []string{"telegram_exercise_types", "quiz_exercise_types"} {
+		for _, types := range [][]string{{}, {"unknown"}, {"basic/direct", "basic/direct"}} {
+			payload := authSettingsValidPayload()
+			payload[key] = types
+			rec := testkit.AuthedRequest(t, user, http.MethodPut, "/api/settings", payload)
+			testkit.RequireStatus(t, rec, http.StatusBadRequest)
+		}
+	}
+}

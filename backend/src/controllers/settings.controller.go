@@ -3,6 +3,7 @@ package controllers
 import (
 	"errors"
 	nethttp "net/http"
+	"slices"
 	"strings"
 	"termorize/src/enums"
 	"termorize/src/http/validators"
@@ -14,6 +15,8 @@ import (
 )
 
 type UpdateSettingsRequest struct {
+	TelegramExerciseTypes       []enums.ExerciseType          `json:"telegram_exercise_types" binding:"omitempty,min=1,unique"`
+	QuizExerciseTypes           []enums.ExerciseType          `json:"quiz_exercise_types" binding:"omitempty,min=1,unique"`
 	SystemLanguage              enums.Language                `json:"system_language" binding:"required,enum=SystemLanguage"`
 	MainLearningLanguage        enums.Language                `json:"main_learning_language" binding:"required,enum=Language"`
 	TranslationSourceLanguage   enums.Language                `json:"translation_source_language" binding:"required,enum=Language,nefield=TranslationTargetLanguage"`
@@ -54,7 +57,19 @@ func UpdateSettings(c *gin.Context) {
 		return
 	}
 
+	supported := enums.AllExerciseTypes()
+	for _, types := range [][]enums.ExerciseType{req.QuizExerciseTypes, req.TelegramExerciseTypes} {
+		for _, kind := range types {
+			if !slices.Contains(supported, kind) {
+				c.JSON(nethttp.StatusBadRequest, gin.H{"error": "unknown exercise type"})
+				return
+			}
+		}
+	}
+
 	settings := models.UserSettings{
+		TelegramExerciseTypes:       req.TelegramExerciseTypes,
+		QuizExerciseTypes:           req.QuizExerciseTypes,
 		SystemLanguage:              req.SystemLanguage,
 		MainLearningLanguage:        req.MainLearningLanguage,
 		TranslationSourceLanguage:   req.TranslationSourceLanguage,

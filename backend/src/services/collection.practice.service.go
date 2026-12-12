@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"math/rand"
+	"slices"
 	"strings"
 	"termorize/src/data/db"
 	"termorize/src/enums"
@@ -87,23 +88,14 @@ func CreateCollectionPracticeExerciseWithOptions(
 		return nil, err
 	}
 
-	collectionVocabularyIDs, err := collectionPracticeVocabularyIDs(db.DB, userID, collectionID)
+	targetVocabulary, collectionVocabularyIDs, err := loadPracticeTarget(userID, collectionID, targetVocabularyID)
 	if err != nil {
 		return nil, err
 	}
-	if !containsUUID(collectionVocabularyIDs, targetVocabularyID) {
-		return nil, ErrCollectionPracticeVocabularyUnavailable
-	}
 
-	targetVocabulary, err := loadExerciseVocabulary(targetVocabularyID)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrCollectionPracticeVocabularyUnavailable
-		}
-		return nil, err
-	}
-
-	if matching {
+	enabled := targetVocabulary.User.Settings.QuizExerciseTypes
+	allowMatch := slices.Contains(enabled, enums.ExerciseTypeMatchPairs)
+	if allowMatch && matching {
 		result, matchErr := createCollectionPracticeMatchExercise(
 			userID,
 			collection,
@@ -113,18 +105,48 @@ func CreateCollectionPracticeExerciseWithOptions(
 		if matchErr == nil {
 			return result, nil
 		}
-		if !errors.Is(matchErr, errNoExerciseTypeAvailable) {
+		if !errors.Is(matchErr, ErrNoExerciseTypeAvailable) {
 			return nil, matchErr
 		}
 	}
 
-	return createCollectionPracticeTargetExercise(
+	result, err := createCollectionPracticeTargetExercise(
 		userID,
 		collection,
 		targetVocabulary,
 		collectionVocabularyIDs,
 		excludeAudio,
 	)
+	if !matching && allowMatch && errors.Is(err, ErrNoExerciseTypeAvailable) {
+		current, ids, loadErr := loadPracticeTarget(userID, collectionID, targetVocabularyID)
+		if loadErr != nil {
+			return nil, loadErr
+		}
+		if slices.Contains(current.User.Settings.QuizExerciseTypes, enums.ExerciseTypeMatchPairs) {
+			return createCollectionPracticeMatchExercise(userID, collection, current, ids)
+		}
+	}
+	return result, err
+}
+
+func loadPracticeTarget(userID uint, collectionID, targetVocabularyID uuid.UUID) (*models.Vocabulary, []uuid.UUID, error) {
+	collectionVocabularyIDs, err := collectionPracticeVocabularyIDs(db.DB, userID, collectionID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !containsUUID(collectionVocabularyIDs, targetVocabularyID) {
+		return nil, nil, ErrCollectionPracticeVocabularyUnavailable
+	}
+
+	targetVocabulary, err := loadExerciseVocabulary(targetVocabularyID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, ErrCollectionPracticeVocabularyUnavailable
+		}
+		return nil, nil, err
+	}
+
+	return targetVocabulary, collectionVocabularyIDs, nil
 }
 
 func containsUUID(ids []uuid.UUID, target uuid.UUID) bool {
@@ -351,31 +373,9 @@ func createCollectionPracticeMatchExercise(
 		return nil, err
 	}
 
-	seenOriginal := make(map[string]struct{})
-	seenTranslation := make(map[string]struct{})
-	options := make([]exerciseChoiceCandidate, 0, matchPairsVocabularyCount)
-	for _, row := range rows {
-		original := normalizeAnswer(row.OriginalWord)
-		translated := normalizeAnswer(row.TranslationWord)
-		if strings.TrimSpace(original) == "" || strings.TrimSpace(translated) == "" {
-			continue
-		}
-		if _, exists := seenOriginal[original]; exists {
-			continue
-		}
-		if _, exists := seenTranslation[translated]; exists {
-			continue
-		}
-
-		seenOriginal[original] = struct{}{}
-		seenTranslation[translated] = struct{}{}
-		options = append(options, exerciseChoiceCandidate{VocabularyID: row.VocabularyID})
-		if len(options) == matchPairsVocabularyCount {
-			break
-		}
-	}
+	options := selectMatchPairs(rows, targetVocabulary.ID)
 	if len(options) != matchPairsVocabularyCount {
-		return nil, errNoExerciseTypeAvailable
+		return nil, ErrNoExerciseTypeAvailable
 	}
 
 	now := time.Now().UTC()
@@ -394,7 +394,7 @@ func createCollectionPracticeMatchExercise(
 			return err
 		}
 
-		return createExerciseVocabularyLinks(tx, exercise.ID, uuid.Nil, options)
+		return createExerciseVocabularyLinks(tx, exercise.ID, uuid.Nil, shuffledExerciseOptions(options))
 	})
 	if err != nil {
 		return nil, err

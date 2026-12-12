@@ -10,6 +10,8 @@ import (
 )
 
 type UserSettings struct {
+	TelegramExerciseTypes       []enums.ExerciseType `json:"telegram_exercise_types"`
+	QuizExerciseTypes           []enums.ExerciseType `json:"quiz_exercise_types"`
 	SystemLanguage              enums.Language       `json:"system_language"`
 	MainLearningLanguage        enums.Language       `json:"main_learning_language"`
 	TranslationSourceLanguage   enums.Language       `json:"translation_source_language"`
@@ -48,6 +50,12 @@ func (p *UserSettings) Scan(value any) error {
 }
 
 func (s UserSettings) WithDefaults() UserSettings {
+	if len(s.QuizExerciseTypes) == 0 {
+		s.QuizExerciseTypes = enums.AllExerciseTypes()
+	}
+	if len(s.TelegramExerciseTypes) == 0 {
+		s.TelegramExerciseTypes = enums.AllExerciseTypes()
+	}
 	if s.SystemLanguage == "" {
 		s.SystemLanguage = enums.LanguageRu
 	}

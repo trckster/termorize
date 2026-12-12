@@ -722,3 +722,31 @@ func TestCollectionPracticeUserPathCompletesThroughPublicEndpoints(t *testing.T)
 	assert.Equal(t, collection.ID, history.Data[0].CollectionPractice.ID)
 	assert.Equal(t, "Travel essentials", history.Data[0].CollectionPractice.Title)
 }
+
+func TestCollectionPracticeUsesMatchingForUnavailableTargetTypes(t *testing.T) {
+	testkit.Truncate(t)
+	user := testkit.CreateUser(t, testkit.WithSettings(models.UserSettings{QuizExerciseTypes: []enums.ExerciseType{enums.ExerciseTypeMatchPairs, enums.ExerciseTypeGapTyped}}))
+	collection := collectionSeed(t, "Travel match", uintPtr(user.ID), false, true)
+	var targets []uuid.UUID
+	for i := range 8 {
+		translationID := collectionSeedTranslation(t, fmt.Sprintf("word%d", i), fmt.Sprintf("parola%d", i), enums.LanguageEn, enums.LanguageIt)
+		collectionLink(t, collection.ID, translationID, i)
+		targets = append(targets, collectionPracticeSeedVocabulary(t, user.ID, translationID, 10).ID)
+	}
+	for _, target := range targets {
+		rec := testkit.AuthedRequest(t, user, http.MethodPost, "/api/collections/"+collection.ID.String()+"/practice/exercises", map[string]any{"target_vocabulary_id": target, "matching": false})
+		testkit.RequireStatus(t, rec, http.StatusOK)
+		var exercise struct {
+			Cards []services.ExerciseMatchCard `json:"cards"`
+		}
+		testkit.DecodeJSON(t, rec, &exercise)
+		require.Len(t, exercise.Cards, 10)
+		count := 0
+		for _, card := range exercise.Cards {
+			if card.VocabularyID == target {
+				count++
+			}
+		}
+		require.Equal(t, 2, count)
+	}
+}

@@ -55,6 +55,7 @@ func GetDuePendingExercises(now time.Time) ([]PendingExercise, error) {
 			AND e.type IN ?
 			AND e.scheduled_for <= ?
 			AND u.settings->'telegram'->'bot_enabled' = ?
+   AND (u.settings->'telegram_exercise_types' IS NULL OR jsonb_exists(u.settings->'telegram_exercise_types', e.type::text))
 			AND (e.is_known_vocabulary_repetition OR (
 				v.mastered_at IS NULL AND NOT EXISTS (
 					SELECT 1 FROM jsonb_array_elements(v.progress) AS p
@@ -89,6 +90,7 @@ func GetDuePendingMatchExercises(now time.Time) ([]PendingMatchExercise, error) 
 			AND e.type = ?
 			AND e.scheduled_for <= ?
 			AND u.settings->'telegram'->'bot_enabled' = ?
+   AND (u.settings->'telegram_exercise_types' IS NULL OR jsonb_exists(u.settings->'telegram_exercise_types', e.type::text))
 			AND (
 				SELECT COUNT(*)
 				FROM vocabulary_exercises AS ve

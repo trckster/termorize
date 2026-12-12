@@ -596,3 +596,59 @@ func TestGapTelegramRetryHonorsCancellationAfterReadingSnapshot(t *testing.T) {
 	require.True(t, cancelled)
 	require.Equal(t, 1, tg.Count("sendMessage"))
 }
+
+func TestQuizAndTelegramFindRareEnabledGapMode(t *testing.T) {
+	testkit.Truncate(t)
+	user := testkit.CreateUser(t, testkit.WithSettings(models.UserSettings{
+		MainLearningLanguage: enums.LanguageEn, TimeZone: "UTC",
+		QuizExerciseTypes:     []enums.ExerciseType{enums.ExerciseTypeGapTyped},
+		TelegramExerciseTypes: []enums.ExerciseType{enums.ExerciseTypeGapTyped},
+		Telegram:              models.UserTelegramSettings{DailyQuestionsCount: 2, DailyQuestionsEnabled: true, DailyQuestionsSchedule: []models.UserTelegramQuestionsScheduleItem{{From: "09:00", To: "18:00"}}},
+	}))
+	for i := range 100 {
+		exerciseSeedVocabulary(t, user.ID, fmt.Sprintf("word%d", i), fmt.Sprintf("parola%d", i), enums.LanguageEn, enums.LanguageIt)
+	}
+	const hook = "test:count_unavailable_quiz_queries"
+	queries := 0
+	require.NoError(t, db.DB.Callback().Query().After("gorm:query").Register(hook, func(*gorm.DB) { queries++ }))
+	t.Cleanup(func() { require.NoError(t, db.DB.Callback().Query().Remove(hook)) })
+	unavailable := testkit.AuthedRequest(t, user, http.MethodPost, "/api/exercises/random", nil)
+	testkit.RequireStatus(t, unavailable, http.StatusUnprocessableEntity)
+	require.Contains(t, unavailable.Body.String(), "no exercise type available")
+	require.Less(t, queries, 10, "unavailable types must not load each word separately")
+	target := exerciseSeedVocabulary(t, user.ID, "break the ice", "rompere il ghiaccio", enums.LanguageEn, enums.LanguageIt)
+	exerciseSetTranslationKnowledge(t, target.ID, 80)
+	mockGap(t, idiomGap, "bite the bullet", "cut corners", "hit the sack")
+	rec := testkit.AuthedRequest(t, user, http.MethodPost, "/api/exercises/random", nil)
+	testkit.RequireStatus(t, rec, http.StatusOK)
+	var exercise gapQuestion
+	testkit.DecodeJSON(t, rec, &exercise)
+	require.Equal(t, enums.ExerciseTypeGapTyped, exercise.Type)
+
+	require.Equal(t, 1, services.GenerateExercises(user, time.Now()))
+	var pending models.Exercise
+	require.NoError(t, db.DB.Where("user_id = ? AND status = ?", user.ID, enums.ExerciseStatusPending).Take(&pending).Error)
+	require.Equal(t, enums.ExerciseTypeGapTyped, pending.Type)
+}
+
+func TestScheduledGapReplacedWhenOnlyEnabledModeNoLongerFits(t *testing.T) {
+	testkit.Truncate(t)
+	user := testkit.CreateUser(t, testkit.WithSettings(models.UserSettings{MainLearningLanguage: enums.LanguageEn, TelegramExerciseTypes: []enums.ExerciseType{enums.ExerciseTypeGapChoice}, Telegram: models.UserTelegramSettings{BotEnabled: true}}))
+	first := exerciseSeedVocabulary(t, user.ID, "paper", "carta", enums.LanguageEn, enums.LanguageIt)
+	second := exerciseSeedVocabulary(t, user.ID, "book", "libro", enums.LanguageEn, enums.LanguageIt)
+	pending := exerciseSeedExercise(t, user.ID, enums.ExerciseTypeGapChoice, enums.ExerciseStatusPending, first.ID)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	require.NoError(t, db.DB.Model(&pending).Update("scheduled_for", now).Error)
+	exerciseSetTranslationKnowledge(t, first.ID, 80)
+	due, err := services.GetDuePendingExercises(now)
+	require.NoError(t, err)
+	require.Len(t, due, 1)
+	state, err := services.PreparePendingGap(due[0])
+	require.NoError(t, err)
+	require.Nil(t, state)
+	due, err = services.GetDuePendingExercises(now)
+	require.NoError(t, err)
+	require.Len(t, due, 1)
+	require.Equal(t, second.ID, due[0].VocabularyID)
+	require.Equal(t, enums.ExerciseTypeGapChoice, due[0].ExerciseType)
+}

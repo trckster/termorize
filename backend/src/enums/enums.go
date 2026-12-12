@@ -34,6 +34,24 @@ const (
 	ExerciseTypeMatchPairs          ExerciseType = "match/pairs"
 )
 
+func AllExerciseTypes() []ExerciseType {
+	return []ExerciseType{
+		ExerciseTypeBasicDirect,
+		ExerciseTypeBasicReversed,
+		ExerciseTypeChoiceDirect,
+		ExerciseTypeChoiceReversed,
+		ExerciseTypeCharactersDirect,
+		ExerciseTypeCharactersReversed,
+		ExerciseTypeAudioDirect,
+		ExerciseTypeAudioReversed,
+		ExerciseTypeDescriptionDirect,
+		ExerciseTypeDescriptionReversed,
+		ExerciseTypeGapChoice,
+		ExerciseTypeGapTyped,
+		ExerciseTypeMatchPairs,
+	}
+}
+
 func (t ExerciseType) IsGap() bool {
 	return t == ExerciseTypeGapChoice || t == ExerciseTypeGapTyped
 }

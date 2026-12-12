@@ -1,3 +1,4 @@
+import type { ExerciseType } from '@/lib/exerciseTypes'
 import apiCall, { setApiAccessToken, unwrapBody } from '@/api/index.ts'
 
 export interface TelegramLoginStartResponse {
@@ -21,6 +22,8 @@ export interface User {
 }
 
 export interface UserSettings {
+    quiz_exercise_types?: ExerciseType[]
+    telegram_exercise_types?: ExerciseType[]
     system_language: string
     main_learning_language: string
     translation_source_language: string

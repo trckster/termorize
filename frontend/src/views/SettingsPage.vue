@@ -10,6 +10,7 @@ import { useI18n } from '@/composables/useI18n'
 import SettingsCommonSection from '@/components/SettingsCommonSection.vue'
 import SettingsAppearanceSection from '@/components/SettingsAppearanceSection.vue'
 import SettingsLanguagesSection from '@/components/SettingsLanguagesSection.vue'
+import SettingsExercisesSection from '@/components/SettingsExercisesSection.vue'
 import SettingsTelegramSection from '@/components/SettingsTelegramSection.vue'
 import { formatDate } from '@/lib/utils.ts'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -19,10 +20,16 @@ const { t } = useI18n()
 const { addToast } = useToast()
 const commonSection = ref<InstanceType<typeof SettingsCommonSection>>()
 const languagesSection = ref<InstanceType<typeof SettingsLanguagesSection>>()
+const exercisesSection = ref<InstanceType<typeof SettingsExercisesSection>>()
 const telegramSection = ref<InstanceType<typeof SettingsTelegramSection>>()
 const isSaving = ref(false)
 const changes = computed(() =>
-    [commonSection.value?.changes, languagesSection.value?.changes, telegramSection.value?.changes].filter(Boolean)
+    [
+        commonSection.value?.changes,
+        languagesSection.value?.changes,
+        exercisesSection.value?.changes,
+        telegramSection.value?.changes,
+    ].filter(Boolean)
 )
 const hasChanges = computed(() => changes.value.length > 0)
 const validationError = computed(() => telegramSection.value?.validationError || '')
@@ -84,6 +91,7 @@ const guestExpiresAt = computed(() => user.value?.guest_expires_at ?? null)
                 <SettingsCommonSection ref="commonSection" :user="user" />
                 <SettingsAppearanceSection />
                 <SettingsLanguagesSection ref="languagesSection" :settings="userSettings" />
+                <SettingsExercisesSection ref="exercisesSection" :settings="userSettings" />
                 <SettingsTelegramSection
                     id="settings-telegram"
                     ref="telegramSection"

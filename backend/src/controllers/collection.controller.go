@@ -44,7 +44,7 @@ func respondCollectionError(c *gin.Context, err error) {
 		c.JSON(nethttp.StatusServiceUnavailable, gin.H{"error": err.Error()})
 	case services.AIGenerationFailedError(err):
 		ServerError(c, errors.New("request to OpenRouter failed"))
-	case errors.Is(err, services.ErrNoCollectionPracticeVocabulary):
+	case errors.Is(err, services.ErrNoCollectionPracticeVocabulary), errors.Is(err, services.ErrNoExerciseTypeAvailable):
 		c.JSON(nethttp.StatusUnprocessableEntity, gin.H{"error": err.Error()})
 	case errors.Is(err, services.ErrCollectionPracticeVocabularyUnavailable):
 		c.JSON(nethttp.StatusConflict, gin.H{"error": err.Error()})

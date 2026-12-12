@@ -54,6 +54,7 @@ const results = ref<Exercise[]>([])
 const practiceRound = ref<CollectionPracticeRound | null>(null)
 const practiceVocabularyIndex = ref(0)
 const matchingOffered = ref(false)
+const bonusMatch = ref(false)
 const isSubmitting = ref(false)
 const isLoadingResults = ref(false)
 const error = ref<string | null>(null)
@@ -156,7 +157,7 @@ const questionNumber = computed(() =>
     isCollectionPractice.value
         ? Math.min(
               practiceVocabularyIndex.value +
-                  (state.value === 'question' || state.value === 'feedback' ? (isMatchQuestion.value ? 0 : 1) : 0),
+                  (state.value === 'question' || state.value === 'feedback' ? (bonusMatch.value ? 0 : 1) : 0),
               quizSize.value
           )
         : Math.min(exerciseIds.value.length + (state.value === 'question' ? 1 : 0), quizSize.value)
@@ -245,7 +246,7 @@ async function startQuiz() {
     await loadNextQuestion()
 }
 
-async function loadNextQuestion(excludeAudio: boolean = false) {
+async function loadNextQuestion(excludeAudio: boolean = false): Promise<void> {
     state.value = 'loading'
     error.value = null
     emptyState.value = null
@@ -272,7 +273,9 @@ async function loadNextQuestion(excludeAudio: boolean = false) {
                 return
             }
 
-            const requestMatching = !matchingOffered.value && Math.random() < 0.1
+            const enabled = authStore.user?.settings.quiz_exercise_types
+            const allowBonus = !enabled || (enabled.includes('match/pairs') && enabled.length > 1)
+            const requestMatching = allowBonus && !matchingOffered.value && Math.random() < 0.1
             if (requestMatching) {
                 matchingOffered.value = true
             }
@@ -282,6 +285,7 @@ async function loadNextQuestion(excludeAudio: boolean = false) {
                 requestMatching,
                 excludeAudio
             )
+            bonusMatch.value = requestMatching && isMatchQuestion.value
         } else {
             currentExercise.value = await exercisesApi.getRandomExercise(excludeAudio)
         }
@@ -314,9 +318,20 @@ async function loadNextQuestion(excludeAudio: boolean = false) {
             return
         }
         if (apiErr?.status === 422) {
+            const unavailable = apiErr.body?.error === 'no exercise type available'
+            if (unavailable && excludeAudio) return loadNextQuestion()
+            if (unavailable && isCollectionPractice.value && practiceRound.value) {
+                practiceRound.value.vocabulary_ids.splice(practiceVocabularyIndex.value, 1)
+                if (practiceVocabularyIndex.value < quizSize.value) return loadNextQuestion(excludeAudio)
+                if (targetExerciseIds.value.length) return showResults()
+            }
             const isMastered = apiErr.body?.error === 'all vocabulary is already mastered'
             emptyState.value = isMastered ? 'mastered' : 'error'
-            error.value = isMastered ? t.value.quizAllVocabularyMastered : t.value.quizNoVocabulary
+            error.value = isMastered
+                ? t.value.quizAllVocabularyMastered
+                : unavailable
+                  ? t.value.quizNoExerciseTypes
+                  : t.value.quizNoVocabulary
         } else {
             emptyState.value = 'error'
             error.value = t.value.quizLoadError
@@ -690,6 +705,9 @@ async function completeMatchPairsExercise() {
             matchPairAttempts.value
         )
         exerciseIds.value = [...exerciseIds.value, currentExercise.value.exercise_id]
+        if (isCollectionPractice.value && !bonusMatch.value) {
+            targetExerciseIds.value.push(currentExercise.value.exercise_id)
+        }
         state.value = 'feedback'
         await nextTick()
         quizRootRef.value?.focus()
@@ -749,7 +767,7 @@ function advanceFromFeedback() {
     clearFeedbackAdvance()
 
     if (isCollectionPractice.value) {
-        if (!isMatchQuestion.value) {
+        if (!bonusMatch.value) {
             practiceVocabularyIndex.value++
         }
 
@@ -1129,6 +1147,7 @@ const session = reactive({
     practiceRound,
     practiceVocabularyIndex,
     matchingOffered,
+    bonusMatch,
     answer,
     selectedChoiceIndex,
     selectedCharacterIndices,
@@ -1222,7 +1241,7 @@ async function openQuiz() {
         // A submission may have reached the server just before reload.
         if (id && (status === 'completed' || status === 'failed')) {
             exerciseIds.value.push(id)
-            if (isCollectionPractice.value && !isMatchQuestion.value) targetExerciseIds.value.push(id)
+            if (isCollectionPractice.value && !bonusMatch.value) targetExerciseIds.value.push(id)
             advanceFromFeedback()
         } else {
             await loadNextQuestion()
@@ -1286,7 +1305,7 @@ onBeforeUnmount(() => {
                     class="text-sm tabular-nums text-muted-foreground"
                 >
                     {{
-                        isCollectionPractice && isMatchQuestion
+                        isCollectionPractice && bonusMatch
                             ? t.collectionPracticeMatching
                             : `${questionNumber} / ${quizSize}`
                     }}

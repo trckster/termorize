@@ -40,31 +40,46 @@ func CreateRandomExerciseExcludingAudio(userID uint) (*RandomExerciseResult, err
 // concrete types. Selection between the available requested types is random.
 func CreateRandomExerciseOfTypes(userID uint, exerciseTypes ...enums.ExerciseType) (*RandomExerciseResult, error) {
 	if len(exerciseTypes) == 0 {
-		return nil, errNoExerciseTypeAvailable
+		return nil, ErrNoExerciseTypeAvailable
 	}
 
 	return createRandomExerciseOfTypes(userID, exerciseTypes, false)
 }
 
+var errGeneratedExerciseUnavailable = errors.New("generated exercise unavailable")
+
 func createRandomExerciseOfTypes(userID uint, exerciseTypes []enums.ExerciseType, excludeAudio bool) (*RandomExerciseResult, error) {
-	ids, err := getEligibleVocabularyIDs(userID, 64)
+	var ids []uuid.UUID
+	var err error
+	if len(exerciseTypes) > 0 {
+		ids, err = getEligibleVocabularyIDs(userID, 64)
+	} else {
+		ids, err = exerciseCandidateIDs(db.DB, userID, 64, candidateFilter{excludeAudio: excludeAudio})
+	}
 	if err != nil {
 		return nil, err
 	}
 
-	for _, vocabularyID := range ids {
-		result, createErr := createRandomExerciseForVocabulary(userID, vocabularyID, exerciseTypes, excludeAudio)
-		if errors.Is(createErr, errNoExerciseTypeAvailable) {
-			continue
+	generationFailures := 0
+	for _, id := range ids {
+		result, createErr := createRandomExerciseForVocabulary(userID, id, exerciseTypes, excludeAudio, generationFailures >= 3)
+		if !errors.Is(createErr, ErrNoExerciseTypeAvailable) {
+			return result, createErr
 		}
-
-		if createErr != nil {
-			return nil, createErr
+		if errors.Is(createErr, errGeneratedExerciseUnavailable) {
+			generationFailures++
 		}
-
-		return result, nil
 	}
-
+	if len(exerciseTypes) == 0 {
+		// The last eligible word may have been mastered or deleted during generation.
+		remaining, err := getEligibleVocabularyIDs(userID, 1)
+		if err != nil {
+			return nil, err
+		}
+		if len(remaining) > 0 {
+			return nil, ErrNoExerciseTypeAvailable
+		}
+	}
 	if len(ids) == 0 || len(exerciseTypes) == 0 {
 		hasVocabulary, err := userHasVocabulary(userID)
 		if err != nil {
@@ -92,20 +107,35 @@ func userHasVocabulary(userID uint) (bool, error) {
 	return count > 0, nil
 }
 
-func createRandomExerciseForVocabulary(userID uint, vocabularyID uuid.UUID, requestedTypes []enums.ExerciseType, excludeAudio bool) (*RandomExerciseResult, error) {
+func createRandomExerciseForVocabulary(userID uint, vocabularyID uuid.UUID, requestedTypes []enums.ExerciseType, excludeAudio, excludeGenerated bool) (*RandomExerciseResult, error) {
 	vocabulary, err := loadExerciseVocabulary(vocabularyID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, errNoExerciseTypeAvailable
+		return nil, ErrNoExerciseTypeAvailable
 	}
 	if err != nil {
 		return nil, err
 	}
-	includeMatch := len(requestedTypes) == 0 || slices.Contains(requestedTypes, enums.ExerciseTypeMatchPairs)
-	available, err := buildExerciseOptionsByTypeWithDB(db.DB, userID, vocabulary, includeMatch)
+	enabled := requestedTypes
+	if len(enabled) == 0 {
+		enabled = vocabulary.User.Settings.QuizExerciseTypes
+	}
+	includeMatch := slices.Contains(enabled, enums.ExerciseTypeMatchPairs)
+	available, err := buildExerciseOptionsByTypeWithDB(db.DB, userID, vocabulary, includeMatch, enabled)
 	if err != nil {
 		return nil, err
+	}
+	if excludeGenerated {
+		removeGeneratedOptions(available)
 	}
 	return createWebExercise(userID, vocabulary, nil, available, requestedTypes, excludeAudio)
+}
+
+func removeGeneratedOptions(available map[enums.ExerciseType][]exerciseChoiceCandidate) {
+	for kind := range available {
+		if kind.IsGap() || isDescriptionExerciseType(kind) {
+			delete(available, kind)
+		}
+	}
 }
 
 // Generation can outlast a settings change, deletion or another answer. Only
@@ -129,7 +159,7 @@ func refreshExerciseTarget(tx *gorm.DB, vocabulary *models.Vocabulary, collectio
 		if collectionID != nil {
 			return nil, ErrCollectionPracticeVocabularyUnavailable
 		}
-		return nil, errNoExerciseTypeAvailable
+		return nil, ErrNoExerciseTypeAvailable
 	}
 	return &current, err
 }
@@ -146,7 +176,7 @@ func createWebExercise(
 		if len(requested) > 0 {
 			return selectRequestedExerciseTypeAndOptions(available, requested)
 		}
-		return selectWeightedExerciseType(available, excludeAudio, false)
+		return selectWeightedExerciseType(available, vocabulary.User.Settings.QuizExerciseTypes, excludeAudio, false)
 	}
 	exerciseType, options, err := selectType()
 	if err != nil {
@@ -206,7 +236,8 @@ func createWebExercise(
 			if !generationFailed {
 				mode := gapMode(current.Progress)
 				needsFallback = current.User.Settings.MainLearningLanguage != target.Language ||
-					(len(requested) > 0 && !slices.Contains(requested, mode))
+					(len(requested) > 0 && !slices.Contains(requested, mode)) ||
+					(len(requested) == 0 && !slices.Contains(current.User.Settings.QuizExerciseTypes, mode))
 				if !needsFallback {
 					exerciseType = mode
 					exercise.GapState = newGapState(gap, target, mode)
@@ -214,7 +245,7 @@ func createWebExercise(
 				}
 			}
 		} else if isDescriptionExerciseType(exerciseType) {
-			eligible, eligibilityErr := lockDescriptionLanguageEligibility(tx, userID, language)
+			eligible, eligibilityErr := lockDescriptionEligibility(tx, userID, language, exerciseType, len(requested) == 0)
 			if eligibilityErr != nil {
 				return eligibilityErr
 			}
@@ -225,21 +256,10 @@ func createWebExercise(
 			}
 		}
 		if needsFallback {
-			// Other saved words in the original choice or match set may have changed too.
-			for candidate := range available {
-				if candidate != enums.ExerciseTypeBasicDirect && candidate != enums.ExerciseTypeBasicReversed && !isCharacterExerciseType(candidate) {
-					delete(available, candidate)
-				}
+			if len(requested) > 0 {
+				return ErrNoExerciseTypeAvailable
 			}
-			exerciseType, options, err = selectType()
-			if err != nil {
-				return err
-			}
-			questionWord, language, answerLanguage, err = buildExerciseQuestionData(vocabulary, exerciseType)
-			if err != nil {
-				return err
-			}
-			description = ""
+			return errGeneratedExerciseUnavailable
 		}
 		now := time.Now().UTC()
 		exercise.StartedAt = &now
@@ -253,6 +273,14 @@ func createWebExercise(
 		showIgnoreLanguageSuggestion, err = reserveLanguageSuggestionForExerciseWithDB(tx, userID, exerciseType, language)
 		return err
 	})
+	if errors.Is(err, errGeneratedExerciseUnavailable) {
+		// Rebuild options after the network call. The target, distractors or preferences may have changed.
+		result, retryErr := retryWithoutGeneration(userID, vocabulary, collection, excludeAudio)
+		if collection == nil && errors.Is(retryErr, ErrNoExerciseTypeAvailable) {
+			return nil, errors.Join(retryErr, errGeneratedExerciseUnavailable)
+		}
+		return result, retryErr
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -296,6 +324,22 @@ func reserveLanguageSuggestionForExerciseWithDB(conn *gorm.DB, userID uint, exer
 	return reserveExerciseLanguageSuggestionWithDB(conn, userID, family, language)
 }
 
+func retryWithoutGeneration(userID uint, vocabulary *models.Vocabulary, collection *models.Collection, excludeAudio bool) (*RandomExerciseResult, error) {
+	if collection == nil {
+		return createRandomExerciseForVocabulary(userID, vocabulary.ID, nil, excludeAudio, true)
+	}
+	current, ids, err := loadPracticeTarget(userID, collection.ID, vocabulary.ID)
+	if err != nil {
+		return nil, err
+	}
+	available, err := buildCollectionPracticeOptionsByType(userID, current, ids)
+	if err != nil {
+		return nil, err
+	}
+	removeGeneratedOptions(available)
+	return createWebExercise(userID, current, collection, available, nil, excludeAudio)
+}
+
 func selectRequestedExerciseTypeAndOptions(availableTypes map[enums.ExerciseType][]exerciseChoiceCandidate, requestedTypes []enums.ExerciseType) (enums.ExerciseType, []exerciseChoiceCandidate, error) {
 	candidates := make([]enums.ExerciseType, 0, len(requestedTypes))
 	for _, exerciseType := range requestedTypes {
@@ -304,7 +348,7 @@ func selectRequestedExerciseTypeAndOptions(availableTypes map[enums.ExerciseType
 		}
 	}
 	if len(candidates) == 0 {
-		return "", nil, errNoExerciseTypeAvailable
+		return "", nil, ErrNoExerciseTypeAvailable
 	}
 
 	exerciseType := candidates[rand.Intn(len(candidates))]
@@ -313,7 +357,7 @@ func selectRequestedExerciseTypeAndOptions(availableTypes map[enums.ExerciseType
 
 func createRandomMatchPairsExercise(userID uint, options []exerciseChoiceCandidate) (*RandomExerciseResult, error) {
 	if len(options) != matchPairsVocabularyCount {
-		return nil, errNoExerciseTypeAvailable
+		return nil, ErrNoExerciseTypeAvailable
 	}
 
 	now := time.Now().UTC()
@@ -381,12 +425,12 @@ func selectExerciseTypeAndOptionsWithDB(conn *gorm.DB, userID uint, vocabulary *
 }
 
 func selectExerciseTypeAndOptionsWithConfig(conn *gorm.DB, userID uint, vocabulary *models.Vocabulary, includeMatchPairs bool, excludeAudio, excludeDescription bool) (enums.ExerciseType, []exerciseChoiceCandidate, error) {
-	availableTypes, err := buildExerciseOptionsByTypeWithDB(conn, userID, vocabulary, includeMatchPairs)
+	availableTypes, err := buildExerciseOptionsByTypeWithDB(conn, userID, vocabulary, includeMatchPairs, vocabulary.User.Settings.TelegramExerciseTypes)
 	if err != nil {
 		return "", nil, err
 	}
 
-	return selectWeightedExerciseType(availableTypes, excludeAudio, excludeDescription)
+	return selectWeightedExerciseType(availableTypes, vocabulary.User.Settings.TelegramExerciseTypes, excludeAudio, excludeDescription)
 }
 
 var rollExerciseGroup = rand.Intn
@@ -397,7 +441,7 @@ func SetExerciseGroupRollForTest(roll func(int) int) func() {
 	return func() { rollExerciseGroup = previous }
 }
 
-func selectWeightedExerciseType(availableTypes map[enums.ExerciseType][]exerciseChoiceCandidate, excludeAudio, excludeGenerated bool) (enums.ExerciseType, []exerciseChoiceCandidate, error) {
+func selectWeightedExerciseType(availableTypes map[enums.ExerciseType][]exerciseChoiceCandidate, enabled []enums.ExerciseType, excludeAudio, excludeGenerated bool) (enums.ExerciseType, []exerciseChoiceCandidate, error) {
 	type exerciseTypeGroup struct {
 		weight int
 		types  []enums.ExerciseType
@@ -458,6 +502,9 @@ func selectWeightedExerciseType(availableTypes map[enums.ExerciseType][]exercise
 	for _, group := range groups {
 		availableTypesInGroup := make([]enums.ExerciseType, 0, len(group.types))
 		for _, exerciseType := range group.types {
+			if !slices.Contains(enabled, exerciseType) {
+				continue
+			}
 			options := availableTypes[exerciseType]
 			if isExerciseTypeAvailable(exerciseType, options) {
 				availableTypesInGroup = append(availableTypesInGroup, exerciseType)
@@ -471,7 +518,7 @@ func selectWeightedExerciseType(availableTypes map[enums.ExerciseType][]exercise
 	}
 
 	if len(availableGroups) == 0 {
-		return "", nil, errNoExerciseTypeAvailable
+		return "", nil, ErrNoExerciseTypeAvailable
 	}
 
 	roll := rollExerciseGroup(totalWeight)
@@ -494,10 +541,10 @@ func isExerciseTypeAvailable(exerciseType enums.ExerciseType, options []exercise
 		(!isChoiceExerciseType(exerciseType) && !isMatchPairsExerciseType(exerciseType) && len(options) > 0)
 }
 
-func buildExerciseOptionsByTypeWithDB(conn *gorm.DB, userID uint, vocabulary *models.Vocabulary, includeMatchPairs bool) (map[enums.ExerciseType][]exerciseChoiceCandidate, error) {
+func buildExerciseOptionsByTypeWithDB(conn *gorm.DB, userID uint, vocabulary *models.Vocabulary, includeMatchPairs bool, enabled []enums.ExerciseType) (map[enums.ExerciseType][]exerciseChoiceCandidate, error) {
 	optionsByType := make(map[enums.ExerciseType][]exerciseChoiceCandidate, 10)
 
-	directOptions, err := buildExerciseOptionsForTypeWithDB(conn, userID, vocabulary, enums.ExerciseTypeBasicDirect)
+	directOptions, err := buildExerciseOptionsForTypeWithDB(conn, userID, vocabulary, enums.ExerciseTypeBasicDirect, slices.Contains(enabled, enums.ExerciseTypeChoiceDirect))
 	if err != nil {
 		return nil, err
 	}
@@ -517,7 +564,7 @@ func buildExerciseOptionsByTypeWithDB(conn *gorm.DB, userID uint, vocabulary *mo
 		optionsByType[enums.ExerciseTypeChoiceDirect] = shuffledExerciseOptions(directOptions)
 	}
 
-	reversedOptions, err := buildExerciseOptionsForTypeWithDB(conn, userID, vocabulary, enums.ExerciseTypeBasicReversed)
+	reversedOptions, err := buildExerciseOptionsForTypeWithDB(conn, userID, vocabulary, enums.ExerciseTypeBasicReversed, slices.Contains(enabled, enums.ExerciseTypeChoiceReversed))
 	if err != nil {
 		return nil, err
 	}
@@ -539,7 +586,7 @@ func buildExerciseOptionsByTypeWithDB(conn *gorm.DB, userID uint, vocabulary *mo
 
 	addGapCandidate(optionsByType, vocabulary)
 
-	if includeMatchPairs {
+	if includeMatchPairs && slices.Contains(enabled, enums.ExerciseTypeMatchPairs) {
 		matchOptions, err := buildMatchPairOptionsWithDB(conn, userID, vocabulary)
 		if err != nil {
 			return nil, err
@@ -603,62 +650,71 @@ func buildMatchPairOptionsWithDB(conn *gorm.DB, userID uint, vocabulary *models.
 		return nil, err
 	}
 
-	byID := make(map[uuid.UUID]exerciseMatchPairCandidate, len(rows))
+	return selectMatchPairs(rows, vocabulary.ID), nil
+}
+
+// Reserve the target, then find disjoint pairs. An earlier choice can be
+// reassigned when two words share a translation and only one has alternatives.
+func selectMatchPairs(rows []exerciseMatchPairCandidate, target uuid.UUID) []exerciseChoiceCandidate {
+	var left, right string
 	for _, row := range rows {
-		byID[row.VocabularyID] = row
-	}
-
-	selected, ok := byID[vocabulary.ID]
-	if !ok {
-		return []exerciseChoiceCandidate{}, nil
-	}
-
-	seenOriginal := map[string]struct{}{
-		normalizeAnswer(selected.OriginalWord): {},
-	}
-	seenTranslation := map[string]struct{}{
-		normalizeAnswer(selected.TranslationWord): {},
-	}
-	selectedRows := []exerciseMatchPairCandidate{selected}
-
-	for _, row := range rows {
-		if row.VocabularyID == vocabulary.ID {
-			continue
-		}
-
-		normalizedOriginal := normalizeAnswer(row.OriginalWord)
-		normalizedTranslation := normalizeAnswer(row.TranslationWord)
-		if strings.TrimSpace(normalizedOriginal) == "" || strings.TrimSpace(normalizedTranslation) == "" {
-			continue
-		}
-		if _, exists := seenOriginal[normalizedOriginal]; exists {
-			continue
-		}
-		if _, exists := seenTranslation[normalizedTranslation]; exists {
-			continue
-		}
-
-		seenOriginal[normalizedOriginal] = struct{}{}
-		seenTranslation[normalizedTranslation] = struct{}{}
-		selectedRows = append(selectedRows, row)
-		if len(selectedRows) == matchPairsVocabularyCount {
+		if row.VocabularyID == target {
+			left, right = normalizeAnswer(row.OriginalWord), normalizeAnswer(row.TranslationWord)
 			break
 		}
 	}
-
-	options := make([]exerciseChoiceCandidate, 0, len(selectedRows))
-	for _, row := range selectedRows {
-		options = append(options, exerciseChoiceCandidate{VocabularyID: row.VocabularyID})
+	if left == "" || right == "" {
+		return nil
 	}
-
-	return options, nil
+	type edge struct {
+		original, translation string
+		id                    uuid.UUID
+	}
+	choices := map[string][]edge{}
+	var originals []string
+	for _, row := range rows {
+		a, b := normalizeAnswer(row.OriginalWord), normalizeAnswer(row.TranslationWord)
+		if a == left || b == right || a == "" || b == "" {
+			continue
+		}
+		if len(choices[a]) == 0 {
+			originals = append(originals, a)
+		}
+		choices[a] = append(choices[a], edge{a, b, row.VocabularyID})
+	}
+	matched := map[string]edge{}
+	var assign func(string, map[string]bool) bool
+	assign = func(original string, seen map[string]bool) bool {
+		for _, option := range choices[original] {
+			if seen[option.translation] {
+				continue
+			}
+			seen[option.translation] = true
+			previous, taken := matched[option.translation]
+			if !taken || assign(previous.original, seen) {
+				matched[option.translation] = option
+				return true
+			}
+		}
+		return false
+	}
+	for _, original := range originals {
+		if assign(original, map[string]bool{}) && len(matched) == matchPairsVocabularyCount-1 {
+			break
+		}
+	}
+	options := []exerciseChoiceCandidate{{VocabularyID: target}}
+	for _, option := range matched {
+		options = append(options, exerciseChoiceCandidate{VocabularyID: option.id})
+	}
+	return options
 }
 
 func buildExerciseOptionsForType(userID uint, vocabulary *models.Vocabulary, exerciseType enums.ExerciseType) ([]exerciseChoiceCandidate, error) {
-	return buildExerciseOptionsForTypeWithDB(db.DB, userID, vocabulary, exerciseType)
+	return buildExerciseOptionsForTypeWithDB(db.DB, userID, vocabulary, exerciseType, true)
 }
 
-func buildExerciseOptionsForTypeWithDB(conn *gorm.DB, userID uint, vocabulary *models.Vocabulary, exerciseType enums.ExerciseType) ([]exerciseChoiceCandidate, error) {
+func buildExerciseOptionsForTypeWithDB(conn *gorm.DB, userID uint, vocabulary *models.Vocabulary, exerciseType enums.ExerciseType, includeDistractors bool) ([]exerciseChoiceCandidate, error) {
 	if vocabulary == nil || vocabulary.Translation == nil {
 		return nil, errors.New("vocabulary has no translation")
 	}
@@ -682,6 +738,9 @@ func buildExerciseOptionsForTypeWithDB(conn *gorm.DB, userID uint, vocabulary *m
 		queryColumn = "original.word"
 	}
 
+	if !includeDistractors {
+		return []exerciseChoiceCandidate{answerOption}, nil
+	}
 	distractors, err := getExerciseDistractorWordsWithDB(
 		conn,
 		userID,

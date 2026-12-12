@@ -29,7 +29,7 @@ const matchCards: ExerciseMatchCard[] = pairs.flatMap((words, index) =>
 )
 const matchExercise: RandomExercise = { ...audioExercise, type: 'match/pairs', cards: matchCards }
 
-async function setup(page: Page, exercise: RandomExercise, locale = 'en') {
+async function setup(page: Page, exercise: RandomExercise, locale = 'en', quizTypes?: string[]) {
     const calls = {
         questions: 0,
         ignores: 0,
@@ -44,6 +44,7 @@ async function setup(page: Page, exercise: RandomExercise, locale = 'en') {
         guest_expires_at: null,
         settings: {
             system_language: locale,
+            quiz_exercise_types: quizTypes,
             translation_source_language: 'en',
             translation_target_language: 'it',
             ignored_audio_languages: [],
@@ -73,6 +74,8 @@ async function setup(page: Page, exercise: RandomExercise, locale = 'en') {
     await page.route('https://telegram.org/js/telegram-web-app.js', (route) => route.fulfill({ body: '' }))
     await page.route('/api/**', async (route) => {
         const path = new URL(route.request().url()).pathname
+        if (path.endsWith('/ignore-audio-language') || path.endsWith('/ignored-audio-languages/en'))
+            return route.fulfill({ json: user })
         if (path === '/api/me') return route.fulfill({ json: user })
         if (path === '/api/settings') return route.fulfill({ json: { languages: ['en', 'it', 'ru'] } })
         if (path === '/api/collections/demo/practice')
@@ -517,4 +520,36 @@ test('reload keeps chosen letters and advances from feedback only once', async (
     await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '20')
     expect(calls.answers).toEqual(['bac'])
     expect(calls.questions).toBe(2)
+})
+
+test('matching as the only enabled type advances collection practice', async ({ page }) => {
+    const calls = await setup(page, matchExercise, 'en', ['match/pairs'])
+    calls.status = 'completed'
+    await page.goto('/collections/demo/practice')
+    await expect(page.getByText('1 / 1', { exact: true })).toBeVisible()
+    for (const key of 'zauplhkfvs') {
+        await page.locator('main').dispatchEvent('keydown', { key, code: 'Key' + key.toUpperCase() })
+    }
+    await expect.poll(() => calls.matches.length).toBe(1)
+    await expect(page.getByRole('button', { name: 'Practice again' })).toBeVisible()
+    await expect(page.getByText('1 / 1', { exact: true })).toBeVisible()
+    expect(calls.questions).toBe(1)
+})
+
+test('undoing an ignored language retries an audio-only quiz without the temporary exclusion', async ({ page }) => {
+    const calls = await setup(page, { ...audioExercise, show_ignore_language_suggestion: true }, 'en', [
+        'audio/direct',
+        'audio/reversed',
+    ])
+    let excluded = 0
+    await page.route('/api/exercises/random', (route) => {
+        if (!route.request().postDataJSON().exclude_audio) return route.fallback()
+        excluded++
+        return route.fulfill({ status: 422, json: { error: 'no exercise type available' } })
+    })
+    await page.goto('/quiz')
+    await page.getByText(/Don't send me audio/).click()
+    await page.getByText(/Undo: remove/).click()
+    await expect.poll(() => calls.questions).toBe(2)
+    expect(excluded).toBe(1)
 })
