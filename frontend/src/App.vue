@@ -3,6 +3,8 @@ import { onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import ToastProvider from '@/components/ToastProvider.vue'
+import PullToRefresh from '@/components/PullToRefresh.vue'
+import { inAppWindow } from '@/lib/pwa'
 import { getLocaleDirection, useI18n } from '@/composables/useI18n'
 import { useTheme } from '@/composables/useTheme'
 import { bindTelegramSettingsButton } from '@/lib/telegram'
@@ -54,6 +56,7 @@ onBeforeUnmount(() => {
                         >Preview settings</RouterLink
                     >
                 </div>
+                <PullToRefresh v-if="inAppWindow" :key="router.currentRoute.value.fullPath" />
                 <router-view />
             </div>
         </TooltipProvider>
