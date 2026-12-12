@@ -21,9 +21,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version: '24.24.0'
       - run: npm install --global pnpm@12.15.0
       - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --audit-level high
       - run: pnpm test
       - run: pnpm build
         env:
@@ -32,6 +33,10 @@ jobs:
 
   backend:
     runs-on: ubuntu-latest
+    env:
+      DB_USER: termorize_ci
+      DB_PASSWORD: termorize_ci
+      DB_PORT: '5433'
     defaults:
       run:
         working-directory: backend
@@ -39,13 +44,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache-dependency-path: backend/go.sum
-      - name: Start PostgreSQL
-        run: |
-          sudo systemctl start postgresql
-          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE termorize_ci LOGIN CREATEDB PASSWORD 'termorize_ci';"
+      - run: go mod verify
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -scan module
+      - name: Start the pinned PostgreSQL image
+        run: docker compose -f ../docker-compose.yml up -d --wait postgres
       - run: go test ./...
+
+  containers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker compose build backend frontend
         env:
-          DB_USER: termorize_ci
-          DB_PASSWORD: termorize_ci
+          VITE_BOT_USERNAME: termorize_test_bot

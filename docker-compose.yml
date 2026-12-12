@@ -51,7 +51,7 @@ services:
     command: ["supercronic", "/app/crontab"]
 
   postgres:
-    image: postgres:17.12-alpine3.24@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32
+    image: postgres:17.12-alpine3.24@sha256:df4939fd88f9ee26401fafed5288c170bd5898da6bf640aa904192aed8f18c1c
     ports:
       - '127.0.0.1:5433:5432'
     environment:
