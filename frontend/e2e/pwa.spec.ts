@@ -14,8 +14,9 @@ async function setup(page: Page, signedIn = false, telegram = false) {
     )
     await page.route('https://fonts.googleapis.com/**', (route) => route.abort())
     await page.route('http://127.0.0.1:4173/api/**', (route) => {
-        if (new URL(route.request().url()).pathname !== '/api/me')
-            return route.fulfill({ json: { languages: ['en', 'it'] } })
+        const path = new URL(route.request().url()).pathname
+        if (path === '/api/admin/users') return route.fulfill({ json: { data: [], total: 0 } })
+        if (path !== '/api/me') return route.fulfill({ json: { languages: ['en', 'it'] } })
         if (!signedIn) return route.fulfill({ status: 401, json: {} })
         return route.fulfill({
             json: {
@@ -36,10 +37,11 @@ async function setup(page: Page, signedIn = false, telegram = false) {
 
 const install = (page: Page) => page.getByRole('button', { name: 'Install Termorize' })
 
-async function offerInstall(page: Page, outcome: 'accepted' | 'dismissed') {
+async function offerInstall(page: Page, outcome: 'accepted' | 'dismissed' | 'failed') {
     return page.evaluate((outcome) => {
         const event = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
             prompt: async () => {
+                if (outcome === 'failed') throw new Error('Install prompt unavailable')
                 document.body.dataset.prompts = String(Number(document.body.dataset.prompts || 0) + 1)
             },
             userChoice: Promise.resolve({ outcome }),
@@ -65,6 +67,20 @@ test('landing waits for a tap, consumes each prompt once and hides the action on
     await expect(install(page)).toHaveCount(0)
 })
 
+test('a failed install prompt opens Android instructions that can be collapsed', async ({ page }) => {
+    await setup(page, true)
+    await page.goto('/settings')
+    await expect(install(page)).toBeVisible()
+    await offerInstall(page, 'failed')
+    await install(page).click()
+    const instructions = page.getByText(/Open this page in Chrome/)
+    await expect(instructions).toBeVisible()
+    await expect(install(page)).toHaveAttribute('aria-expanded', 'true')
+    await install(page).click()
+    await expect(instructions).toBeHidden()
+    await expect(install(page)).toHaveAttribute('aria-expanded', 'false')
+})
+
 test('Settings offers browser instructions and responds to installation outside the app', async ({ page }) => {
     await setup(page, true)
     await page.goto('/settings')
@@ -80,6 +96,24 @@ function launchStandalone(page: Page) {
         window.matchMedia = (query) => matchMedia(query === '(display-mode: standalone)' ? 'all' : query)
     })
 }
+
+test('moving an open Admin tab into the installed app returns to Translation', async ({ page }) => {
+    await setup(page, true)
+    await page.addInitScript(() => {
+        const matchMedia = window.matchMedia.bind(window)
+        const standalone = matchMedia('(display-mode: standalone)')
+        window.matchMedia = (query) => (query === standalone.media ? standalone : matchMedia(query))
+    })
+    await page.goto('/admin/users')
+    const admin = page.getByRole('heading', { name: 'Admin', exact: true })
+    await expect(admin).toBeVisible()
+    await page.evaluate(() => {
+        const standalone = window.matchMedia('(display-mode: standalone)')
+        standalone.dispatchEvent(new MediaQueryListEvent('change', { matches: true }))
+    })
+    await expect(page).toHaveURL(/\/translation$/)
+    await expect(admin).toBeHidden()
+})
 
 test('standalone opens at sign-in or translation based on the existing session', async ({ page }) => {
     await launchStandalone(page)

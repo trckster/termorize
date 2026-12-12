@@ -6,10 +6,8 @@ import { installMethod, requestInstall } from '@/lib/pwa'
 
 const { t } = useI18n()
 const expanded = ref(false)
-const failed = ref(false)
 watch(installMethod, () => {
     expanded.value = false
-    failed.value = false
 })
 
 async function install() {
@@ -20,13 +18,13 @@ async function install() {
     try {
         await requestInstall()
     } catch {
-        failed.value = true
+        expanded.value = true
     }
 }
 </script>
 
 <template>
-    <div v-if="installMethod || failed">
+    <div v-if="installMethod || expanded">
         <button
             v-if="installMethod"
             type="button"
@@ -38,7 +36,7 @@ async function install() {
             <span class="text-sm font-semibold">{{ t.installApp }}</span>
             <component :is="expanded ? ChevronUp : Download" class="size-4 text-muted-foreground" aria-hidden="true" />
         </button>
-        <p v-if="expanded || failed" role="status" class="max-w-prose py-1 text-sm leading-6 text-muted-foreground">
+        <p v-if="expanded" role="status" class="max-w-prose py-1 text-sm leading-6 text-muted-foreground">
             {{
                 installMethod === 'ios'
                     ? t.installIos
