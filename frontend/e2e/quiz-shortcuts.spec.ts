@@ -402,6 +402,15 @@ test('Fill the Gap shows four choices, accepts a shortcut and keeps the correcti
     expect(calls.answers).toEqual(['bite the bullet', 'break the ice'])
 })
 
+const expectQuizCentered = async (page: Page) => {
+    const offset = await page.locator('main > div:last-child > div:first-child').evaluate((content) => {
+        const { top, bottom } = content.getBoundingClientRect()
+        const headerBottom = content.parentElement!.getBoundingClientRect().top
+        return Math.abs(top - headerBottom - (window.innerHeight - bottom))
+    })
+    expect(offset).toBeLessThan(2)
+}
+
 test('Fill the Gap accepts a typed reply in mobile collection practice without exposing the answer', async ({
     page,
 }) => {
@@ -423,14 +432,17 @@ test('Fill the Gap accepts a typed reply in mobile collection practice without e
     await expect(page.getByText('Правильно!', { exact: true })).toBeVisible()
     await expect(page.getByText(completedGap)).toBeVisible()
     await expect(page.getByRole('button', { name: 'Продолжить' })).toBeVisible()
+    await expectQuizCentered(page)
     expect(calls.answers).toEqual(['break the ice'])
 })
 
 test('quiz progress stays steady while the next question loads and the label rotates', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
     await setup(page, audioExercise)
     await page.goto('/quiz')
     const input = page.getByRole('textbox')
     await expect(input).toBeVisible()
+    await expectQuizCentered(page)
     const progress = page.getByRole('progressbar')
     await expect(progress).toHaveAttribute('aria-valuenow', '10')
 
@@ -447,6 +459,7 @@ test('quiz progress stays steady while the next question loads and the label rot
 
     const label = page.locator('main [aria-hidden="true"][lang]')
     await expect(label).toHaveText('Loading question…')
+    await expectQuizCentered(page)
     await expect(progress).toHaveAttribute('aria-valuenow', '10')
     await expect(label).not.toHaveAttribute('lang', 'en')
     await expect(label.locator('span').first()).toBeVisible()

@@ -1283,7 +1283,7 @@ onBeforeUnmount(() => {
 <template>
     <main
         ref="quizRootRef"
-        class="min-h-full bg-background focus:outline-none"
+        class="flex min-h-dvh flex-col bg-background focus:outline-none"
         tabindex="-1"
         @keydown.capture="handleKeydown"
     >
@@ -1322,7 +1322,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div
-            class="flex min-h-[calc(100dvh-83px)] flex-col items-center justify-start px-4 py-6 sm:px-6 sm:py-8 lg:justify-center lg:py-12"
+            class="flex grow flex-col items-center justify-center px-4 py-6 sm:px-6 sm:py-8 lg:py-12"
             @click="handleQuizBodyClick"
         >
             <div :class="quizContentClass">
@@ -1837,9 +1837,9 @@ onBeforeUnmount(() => {
                 </template>
             </div>
 
-            <div v-if="quizShortcuts.length > 0" class="mt-6 flex justify-center">
+            <div v-if="quizShortcuts.length > 0" class="mt-6 hidden justify-center md:flex">
                 <div
-                    class="hidden w-fit grid-cols-[max-content_max-content] items-center gap-x-3 gap-y-2 text-xs text-muted-foreground md:grid"
+                    class="grid w-fit grid-cols-[max-content_max-content] items-center gap-x-3 gap-y-2 text-xs text-muted-foreground"
                 >
                     <template v-for="shortcut in quizShortcuts" :key="shortcut.label">
                         <span class="justify-self-end text-right">{{ shortcut.label }}</span>
