@@ -73,6 +73,7 @@ func defineProtectedRoutes(group *gin.RouterGroup) {
 }
 
 func definePublicRoutes(group *gin.RouterGroup) {
+	group.POST("/pwa-installs", controllers.RecordPwaInstall)
 	group.GET("/ping", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "nice"})
 	})

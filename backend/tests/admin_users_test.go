@@ -11,6 +11,7 @@ import (
 	"termorize/src/models"
 	"termorize/src/testkit"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -145,4 +146,36 @@ func TestAdminUsersLimitsResultsToFifty(t *testing.T) {
 	require.NotNil(t, body.Data[0].LatestUsage)
 	require.NotNil(t, body.Data[49].LatestUsage)
 	assert.True(t, body.Data[0].LatestUsage.After(*body.Data[49].LatestUsage))
+}
+
+func TestAdminUsersCountsFirstPwaLaunches(t *testing.T) {
+	testkit.Truncate(t)
+	admin := testkit.CreateUser(t, testkit.WithAdmin())
+	record := func(id, platform string, status int) {
+		t.Helper()
+		rec := testkit.Request(t, http.MethodPost, "/api/pwa-installs", map[string]string{"id": id, "platform": platform})
+		testkit.RequireStatus(t, rec, status)
+	}
+	check := func(expected string) {
+		t.Helper()
+		rec := testkit.AuthedRequest(t, admin, http.MethodGet, "/api/admin/users", nil)
+		testkit.RequireStatus(t, rec, http.StatusOK)
+		var body struct {
+			Installs json.RawMessage `json:"pwa_installs"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		assert.JSONEq(t, expected, string(body.Installs))
+	}
+	record("invalid", "iphone", 400)
+	record(uuid.NewString(), "desktop", 400)
+	check(`{"iphone":{"last_7_days":0,"last_30_days":0,"total":0},"android":{"last_7_days":0,"last_30_days":0,"total":0}}`)
+	old := uuid.NewString()
+	record(old, "iphone", 204)
+	require.NoError(t, db.DB.Exec("UPDATE pwa_installs SET first_seen_at = NOW() - INTERVAL '31 days' WHERE id = ?", old).Error)
+	record(old, "android", 204)
+	recent := uuid.NewString()
+	record(recent, "android", 204)
+	require.NoError(t, db.DB.Exec("UPDATE pwa_installs SET first_seen_at = NOW() - INTERVAL '8 days' WHERE id = ?", recent).Error)
+	record(uuid.NewString(), "iphone", 204)
+	check(`{"iphone":{"last_7_days":1,"last_30_days":1,"total":2},"android":{"last_7_days":0,"last_30_days":1,"total":1}}`)
 }
