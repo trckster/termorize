@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 const idiomGap = "Everyone was tense at the meeting, so Alex told a joke to ___."
@@ -561,4 +562,37 @@ func TestGapTelegramSendRetryPreservesChoiceAndReservesItForWeb(t *testing.T) {
 	sent := tg.RequestsFor("sendMessage")
 	require.Len(t, sent, 2)
 	require.JSONEq(t, string(sent[0].Body), string(sent[1].Body))
+}
+
+func TestGapTelegramRetryHonorsCancellationAfterReadingSnapshot(t *testing.T) {
+	testkit.Truncate(t)
+	user, v := gapLearner(t)
+	user.Settings.Telegram.DailyQuestionsEnabled = true
+	_, err := services.UpdateUserSettings(user.ID, user.Settings)
+	require.NoError(t, err)
+	pending := exerciseSeedExercise(t, user.ID, enums.ExerciseTypeGapChoice, enums.ExerciseStatusPending, v.ID)
+	require.NoError(t, db.DB.Model(&pending).Update("scheduled_for", time.Now().UTC().Add(-time.Minute)).Error)
+	tg := testkit.MockTelegramAPI(t)
+	tg.FailNext("sendMessage")
+	mockGap(t, idiomGap, "bite the bullet", "cut corners", "hit the sack")
+	runners.ProcessDueExercises()
+	require.NotNil(t, exerciseReload(t, pending.ID).GapState)
+	require.Equal(t, 1, tg.Count("sendMessage"))
+
+	const hook = "test:cancel_pending_gap_after_read"
+	cancelled := false
+	require.NoError(t, db.DB.Callback().Query().After("gorm:query").Register(hook, func(tx *gorm.DB) {
+		stored, ok := tx.Statement.Dest.(*models.Exercise)
+		if !ok || stored.GapState == nil || cancelled {
+			return
+		}
+		cancelled = true
+		user.Settings.Telegram.DailyQuestionsEnabled = false
+		_, err := services.UpdateUserSettings(user.ID, user.Settings)
+		require.NoError(t, err)
+	}))
+	t.Cleanup(func() { require.NoError(t, db.DB.Callback().Query().Remove(hook)) })
+	runners.ProcessDueExercises()
+	require.True(t, cancelled)
+	require.Equal(t, 1, tg.Count("sendMessage"))
 }

@@ -239,7 +239,7 @@ func PreparePendingGap(exercise PendingExercise) (*models.GapState, error) {
 				Where("vocabulary_id = ? AND is_correct", vocabulary.ID)).Session(&gorm.Session{})
 		word, translation := gapWords(vocabulary)
 		var gap *models.WordGap
-		var retry *models.GapState
+		var prepared *models.GapState
 		if word != nil {
 			if err := lockGapHistory(tx, exercise.UserID, word); err != nil {
 				return err
@@ -253,7 +253,7 @@ func PreparePendingGap(exercise PendingExercise) (*models.GapState, error) {
 			// A send retry still belongs to the same exercise, including button order.
 			if prior := stored.GapState; prior != nil && prior.Language == word.Language && prior.Answer == word.Word &&
 				gapMode(vocabulary.Progress) == exercise.ExerciseType {
-				retry = prior
+				prepared = prior
 			} else {
 				gap, err = nextWordGap(tx, exercise.UserID, word, translation)
 				if err != nil && !errors.Is(err, ErrGapGenerationFailed) {
@@ -283,13 +283,12 @@ func PreparePendingGap(exercise PendingExercise) (*models.GapState, error) {
 			return nil
 		}
 		mode := gapMode(current.Progress)
-		if retry != nil {
-			if mode == exercise.ExerciseType {
-				state = retry
-			}
+		if prepared == nil {
+			prepared = newGapState(gap, word, mode)
+		} else if mode != exercise.ExerciseType {
 			return nil
 		}
-		prepared := newGapState(gap, word, mode)
+		// A settings change may have cancelled even a previously prepared delivery.
 		saved := pending.Updates(models.Exercise{Type: mode, GapState: prepared})
 		if saved.Error == nil && saved.RowsAffected > 0 {
 			state = prepared
