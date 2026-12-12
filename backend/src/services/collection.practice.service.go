@@ -105,7 +105,8 @@ func CreateCollectionPracticeExerciseWithOptions(
 	}
 
 	enabled := targetVocabulary.User.Settings.QuizExerciseTypes
-	if slices.Contains(enabled, enums.ExerciseTypeMatchPairs) && (matching || len(enabled) == 1) {
+	allowMatch := slices.Contains(enabled, enums.ExerciseTypeMatchPairs)
+	if allowMatch && matching {
 		result, matchErr := createCollectionPracticeMatchExercise(
 			userID,
 			collection,
@@ -120,13 +121,17 @@ func CreateCollectionPracticeExerciseWithOptions(
 		}
 	}
 
-	return createCollectionPracticeTargetExercise(
+	result, err := createCollectionPracticeTargetExercise(
 		userID,
 		collection,
 		targetVocabulary,
 		collectionVocabularyIDs,
 		excludeAudio,
 	)
+	if !matching && allowMatch && errors.Is(err, ErrNoExerciseTypeAvailable) {
+		return createCollectionPracticeMatchExercise(userID, collection, targetVocabulary, collectionVocabularyIDs)
+	}
+	return result, err
 }
 
 func containsUUID(ids []uuid.UUID, target uuid.UUID) bool {
@@ -339,7 +344,7 @@ func createCollectionPracticeMatchExercise(
 			AND v.id IN ?
 			AND original.language = ?
 			AND translated.language = ?
-		ORDER BY RANDOM()
+		ORDER BY (v.id = ?) DESC, RANDOM()
 	`
 
 	var rows []exerciseMatchPairCandidate
@@ -349,6 +354,7 @@ func createCollectionPracticeMatchExercise(
 		collectionVocabularyIDs,
 		translation.Original.Language,
 		translation.Translation.Language,
+		targetVocabulary.ID,
 	).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -376,7 +382,7 @@ func createCollectionPracticeMatchExercise(
 			break
 		}
 	}
-	if len(options) != matchPairsVocabularyCount {
+	if len(options) != matchPairsVocabularyCount || options[0].VocabularyID != targetVocabulary.ID {
 		return nil, ErrNoExerciseTypeAvailable
 	}
 
@@ -396,7 +402,7 @@ func createCollectionPracticeMatchExercise(
 			return err
 		}
 
-		return createExerciseVocabularyLinks(tx, exercise.ID, uuid.Nil, options)
+		return createExerciseVocabularyLinks(tx, exercise.ID, uuid.Nil, shuffledExerciseOptions(options))
 	})
 	if err != nil {
 		return nil, err

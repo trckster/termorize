@@ -53,6 +53,7 @@ test('exercise preferences start enabled and persist independently', async ({ pa
     await page.mouse.move(0, 0)
     await card.screenshot({ path: testInfo.outputPath('desktop.png') })
     await page.setViewportSize({ width: 390, height: 1700 })
+    await card.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
     await card.screenshot({ path: testInfo.outputPath('mobile.png') })
     await page.setViewportSize({ width: 390, height: 844 })
     for (const input of (await bot.getByRole('checkbox').all()).slice(0, -1)) {

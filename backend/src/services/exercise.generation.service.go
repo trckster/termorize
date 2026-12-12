@@ -46,23 +46,32 @@ func CreateRandomExerciseOfTypes(userID uint, exerciseTypes ...enums.ExerciseTyp
 	return createRandomExerciseOfTypes(userID, exerciseTypes, false)
 }
 
+var errGeneratedExerciseUnavailable = errors.New("generated exercise unavailable")
+
 func createRandomExerciseOfTypes(userID uint, exerciseTypes []enums.ExerciseType, excludeAudio bool) (*RandomExerciseResult, error) {
-	ids, err := getEligibleVocabularyIDs(userID, 64)
+	const sampleSize = 64
+	ids, err := getEligibleVocabularyIDs(userID, sampleSize)
 	if err != nil {
 		return nil, err
 	}
 
-	for _, vocabularyID := range ids {
-		result, createErr := createRandomExerciseForVocabulary(userID, vocabularyID, exerciseTypes, excludeAudio)
-		if errors.Is(createErr, ErrNoExerciseTypeAvailable) {
-			continue
+	generationFailures := 0
+	for index := 0; index < len(ids); index++ {
+		result, createErr := createRandomExerciseForVocabulary(userID, ids[index], exerciseTypes, excludeAudio, generationFailures >= 3)
+		if !errors.Is(createErr, ErrNoExerciseTypeAvailable) {
+			return result, createErr
 		}
-
-		if createErr != nil {
-			return nil, createErr
+		if errors.Is(createErr, errGeneratedExerciseUnavailable) {
+			generationFailures++
 		}
-
-		return result, nil
+		// Restrictive selections may only work for a word outside the initial sample.
+		if index+1 == sampleSize && len(exerciseTypes) == 0 {
+			var rest []uuid.UUID
+			if err := eligibleVocabularyQuery(db.DB, userID).Where("id NOT IN ?", ids).Order("RANDOM()").Pluck("id", &rest).Error; err != nil {
+				return nil, err
+			}
+			ids = append(ids, rest...)
+		}
 	}
 
 	if len(ids) > 0 && len(exerciseTypes) == 0 {
@@ -102,7 +111,7 @@ func userHasVocabulary(userID uint) (bool, error) {
 	return count > 0, nil
 }
 
-func createRandomExerciseForVocabulary(userID uint, vocabularyID uuid.UUID, requestedTypes []enums.ExerciseType, excludeAudio bool) (*RandomExerciseResult, error) {
+func createRandomExerciseForVocabulary(userID uint, vocabularyID uuid.UUID, requestedTypes []enums.ExerciseType, excludeAudio, excludeGenerated bool) (*RandomExerciseResult, error) {
 	vocabulary, err := loadExerciseVocabulary(vocabularyID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNoExerciseTypeAvailable
@@ -110,10 +119,21 @@ func createRandomExerciseForVocabulary(userID uint, vocabularyID uuid.UUID, requ
 	if err != nil {
 		return nil, err
 	}
-	includeMatch := len(requestedTypes) == 0 || slices.Contains(requestedTypes, enums.ExerciseTypeMatchPairs)
+	enabled := requestedTypes
+	if len(enabled) == 0 {
+		enabled = vocabulary.User.Settings.QuizExerciseTypes
+	}
+	includeMatch := slices.Contains(enabled, enums.ExerciseTypeMatchPairs)
 	available, err := buildExerciseOptionsByTypeWithDB(db.DB, userID, vocabulary, includeMatch)
 	if err != nil {
 		return nil, err
+	}
+	if excludeGenerated {
+		for kind := range available {
+			if kind.IsGap() || isDescriptionExerciseType(kind) {
+				delete(available, kind)
+			}
+		}
 	}
 	return createWebExercise(userID, vocabulary, nil, available, requestedTypes, excludeAudio)
 }
@@ -265,6 +285,9 @@ func createWebExercise(
 		return err
 	})
 	if err != nil {
+		if collection == nil && generationFailed && errors.Is(err, ErrNoExerciseTypeAvailable) {
+			return nil, errors.Join(err, errGeneratedExerciseUnavailable)
+		}
 		return nil, err
 	}
 

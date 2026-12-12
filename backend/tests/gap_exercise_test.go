@@ -596,3 +596,19 @@ func TestGapTelegramRetryHonorsCancellationAfterReadingSnapshot(t *testing.T) {
 	require.True(t, cancelled)
 	require.Equal(t, 1, tg.Count("sendMessage"))
 }
+
+func TestQuizFindsRareEnabledGapMode(t *testing.T) {
+	testkit.Truncate(t)
+	user := testkit.CreateUser(t, testkit.WithSettings(models.UserSettings{MainLearningLanguage: enums.LanguageEn, QuizExerciseTypes: []enums.ExerciseType{enums.ExerciseTypeGapTyped}}))
+	for i := range 100 {
+		exerciseSeedVocabulary(t, user.ID, fmt.Sprintf("word%d", i), fmt.Sprintf("parola%d", i), enums.LanguageEn, enums.LanguageIt)
+	}
+	target := exerciseSeedVocabulary(t, user.ID, "break the ice", "rompere il ghiaccio", enums.LanguageEn, enums.LanguageIt)
+	exerciseSetTranslationKnowledge(t, target.ID, 80)
+	mockGap(t, idiomGap, "bite the bullet", "cut corners", "hit the sack")
+	rec := testkit.AuthedRequest(t, user, http.MethodPost, "/api/exercises/random", nil)
+	testkit.RequireStatus(t, rec, http.StatusOK)
+	var exercise gapQuestion
+	testkit.DecodeJSON(t, rec, &exercise)
+	require.Equal(t, enums.ExerciseTypeGapTyped, exercise.Type)
+}
