@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { checkPush, disconnectPush } from '@/lib/push'
+import { checkPush, disconnectPushOnLogout } from '@/lib/push'
 import { ref, computed, watch } from 'vue'
 import { authApi, type TelegramLoginCallbackPayload, type User } from '@/api/auth.ts'
 
@@ -29,7 +29,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
 
     const logout = async () => {
-        await disconnectPush().catch(() => {})
+        await disconnectPushOnLogout().catch(() => {})
         await authApi.logout()
         user.value = null
     }

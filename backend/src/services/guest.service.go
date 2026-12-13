@@ -143,12 +143,22 @@ func CreateGuestUser(timezone string, systemLanguage enums.Language) (*models.Us
 }
 
 func DeleteExpiredGuestUsers(expiredBefore time.Time) (int64, error) {
-	result := db.DB.
-		Where("guest_expires_at IS NOT NULL").
-		Where("guest_expires_at <= ?", expiredBefore.UTC()).
-		Delete(&models.User{})
-
-	return result.RowsAffected, result.Error
+	var count int64
+	err := db.DB.Transaction(func(tx *gorm.DB) error {
+		result := tx.Where("guest_expires_at IS NOT NULL AND guest_expires_at <= ?", expiredBefore.UTC()).
+			Delete(&models.User{})
+		if result.Error != nil {
+			return result.Error
+		}
+		count = result.RowsAffected
+		// Guest accounts are soft-deleted, so ON DELETE CASCADE never runs.
+		return tx.Exec(`DELETE FROM push_subscriptions s USING users u
+            WHERE s.user_id = u.id AND u.deleted_at IS NOT NULL AND u.guest_expires_at IS NOT NULL`).Error
+	})
+	if err != nil {
+		return 0, err
+	}
+	return count, nil
 }
 
 func seedGuestVocabulary(tx *gorm.DB, userID uint) error {

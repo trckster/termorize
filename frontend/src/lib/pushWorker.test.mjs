@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
 
-function worker() {
+function worker(windows = []) {
     const listeners = {}
     const shown = []
     const badges = []
@@ -13,7 +13,7 @@ function worker() {
         addEventListener: (name, handler) => (listeners[name] = handler),
         registration: { showNotification: async (title, options) => shown.push({ title, ...options }) },
         navigator: { setAppBadge: async (badge) => badges.push(badge) },
-        clients: { matchAll: async () => [], openWindow: async (url) => opened.push(url) },
+        clients: { matchAll: async () => windows, openWindow: async (url) => opened.push(url) },
     }
     runInNewContext(readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8'), { self, URL })
     function dispatch(name, event) {
@@ -44,4 +44,12 @@ test('notification clicks only open known in-app destinations', async () => {
         await dispatch('notificationclick', { notification: { close() {}, data: { path } } })
     }
     assert.deepEqual(opened, ['https://app.example/settings', 'https://app.example/'])
+})
+
+test('notification clicks open the target even when an existing SPA window reports a stale URL', async () => {
+    const { opened, dispatch } = worker([
+        { url: 'https://app.example/settings', focus: () => assert.fail('focused an unrelated page') },
+    ])
+    await dispatch('notificationclick', { notification: { close() {}, data: { path: '/settings' } } })
+    assert.deepEqual(opened, ['https://app.example/settings'])
 })

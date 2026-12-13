@@ -463,6 +463,7 @@ test('push is opt-in per browser, can be tested, and disconnects on sign out', a
     await setup(page, true)
     const endpoint = 'https://web.push.apple.com/device'
     const requests: string[] = []
+    let stallDelete = false
     await page.route('**/api/settings', (route) =>
         route.fulfill({ json: { languages: ['en', 'it'], push_public_key: 'AQID' } })
     )
@@ -470,6 +471,7 @@ test('push is opt-in per browser, can be tested, and disconnects on sign out', a
         const request = route.request()
         expect(request.postDataJSON().endpoint).toBe(endpoint)
         requests.push(request.method() + ' ' + new URL(request.url()).pathname)
+        if (stallDelete && request.method() === 'DELETE') return
         return route.fulfill({ status: 204 })
     })
     await page.addInitScript((endpoint) => {
@@ -481,6 +483,7 @@ test('push is opt-in per browser, can be tested, and disconnects on sign out', a
             toJSON: () => ({ endpoint, keys: { auth: 'auth', p256dh: 'key' } }),
             unsubscribe: async () => {
                 subscribed = false
+                document.body.dataset.revoked = 'yes'
             },
         }
         const registration = {
@@ -489,6 +492,7 @@ test('push is opt-in per browser, can be tested, and disconnects on sign out', a
                 subscribe: async () => {
                     if (!navigator.userActivation.isActive) throw new Error('Missing user gesture')
                     subscribed = true
+                    delete document.body.dataset.revoked
                     return subscription
                 },
             },
@@ -511,8 +515,12 @@ test('push is opt-in per browser, can be tested, and disconnects on sign out', a
     await page.getByRole('button', { name: 'Turn off', exact: true }).click()
     await enable.click()
     await expect(page.getByRole('button', { name: 'Send test notification' })).toBeVisible()
+    stallDelete = true
+    const signedOut = page.waitForRequest('**/api/logout', { timeout: 5000 })
     await page.locator('header [aria-haspopup="menu"]').click()
     await page.getByRole('menuitem', { name: 'Logout' }).click()
+    await expect(page.locator('body')).toHaveAttribute('data-revoked', 'yes')
+    await signedOut
     await expect
         .poll(() => requests)
         .toEqual([

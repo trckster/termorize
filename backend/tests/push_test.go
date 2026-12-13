@@ -5,9 +5,11 @@ import (
 	"io"
 	"net/http"
 	"termorize/src/config"
+	"termorize/src/models"
 	"termorize/src/services"
 	"termorize/src/testkit"
 	"testing"
+	"time"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
 	"github.com/stretchr/testify/require"
@@ -127,4 +129,24 @@ func TestPushDelivery(t *testing.T) {
 	sent = nil
 	require.ErrorIs(t, services.SendPush(t.Context(), user.ID, message), services.ErrPushFailed)
 	require.ElementsMatch(t, []string{phone.Endpoint, tablet.Endpoint}, sent)
+}
+
+func TestExpiredGuestPushCleanup(t *testing.T) {
+	testkit.Truncate(t)
+	configurePush(t)
+	expires := time.Now().UTC().Add(time.Hour)
+	guest := testkit.CreateUser(t, func(u *models.User) { u.GuestExpiresAt = &expires })
+	permanent := testkit.CreateUser(t)
+	for _, user := range []models.User{guest, permanent} {
+		device := subscription(t, "https://web.push.apple.com/"+user.Username)
+		testkit.RequireStatus(t, testkit.AuthedRequest(t, user, http.MethodPut, pushRoute, device), http.StatusNoContent)
+	}
+	deleted, err := services.DeleteExpiredGuestUsers(expires.Add(time.Second))
+	require.NoError(t, err)
+	require.Equal(t, int64(1), deleted)
+	for _, user := range []models.User{guest, permanent} {
+		enabled, err := services.PushEnabled(user.ID, "https://web.push.apple.com/"+user.Username)
+		require.NoError(t, err)
+		require.Equal(t, user.ID == permanent.ID, enabled)
+	}
 }

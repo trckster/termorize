@@ -60,12 +60,6 @@ self.addEventListener('notificationclick', (event) => {
     event.notification.close()
     const path = event.notification.data?.path
     const target = new URL(path === '/settings' || path === '/quiz' ? path : '/', self.location.origin)
-    event.waitUntil(
-        (async () => {
-            const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-            const existing = windows.find((client) => client.url === target.href)
-            if (existing) return existing.focus()
-            return self.clients.openWindow(target.href)
-        })()
-    )
+    // A window's URL can be stale after client-side navigation.
+    event.waitUntil(self.clients.openWindow(target.href))
 })

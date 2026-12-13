@@ -20,16 +20,32 @@ async function currentSubscription() {
 
 async function removeSubscription(subscription: PushSubscription) {
     // Revoke locally even when the session has expired or the server is unreachable.
-    try {
-        await apiCall('/push-subscriptions', 'DELETE', { endpoint: subscription.endpoint })
-    } finally {
-        await subscription.unsubscribe()
-    }
+    await Promise.all([
+        apiCall('/push-subscriptions', 'DELETE', { endpoint: subscription.endpoint }),
+        subscription.unsubscribe(),
+    ])
 }
 
-export async function disconnectPush() {
+export async function disconnectPush(signal?: AbortSignal) {
     const subscription = await currentSubscription()
-    if (subscription) await removeSubscription(subscription)
+    if (subscription && !signal?.aborted) await removeSubscription(subscription)
+}
+
+export async function disconnectPushOnLogout() {
+    // A slow push provider must not prevent the session cookie from being cleared.
+    if (!supportsPush()) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), 1500)
+    try {
+        await Promise.race([
+            disconnectPush(controller.signal),
+            new Promise<void>((resolve) =>
+                controller.signal.addEventListener('abort', () => resolve(), { once: true })
+            ),
+        ])
+    } finally {
+        window.clearTimeout(timer)
+    }
 }
 
 // Never carry a previous account's opt-in into a new session.
