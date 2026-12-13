@@ -48,6 +48,12 @@ func GetExerciseWordsByTelegram(exerciseID uuid.UUID, telegramID int64) (*Exerci
 	return &words, nil
 }
 
+// Keep calendar labels in UTC for date arithmetic only. A local midnight
+// can be skipped entirely (for example, in America/Santiago).
+func calendarDate(now time.Time) time.Time {
+	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+}
+
 func GetExerciseStatistics(userID uint) (*ExerciseStatistics, error) {
 	var statistics ExerciseStatistics
 
@@ -96,11 +102,9 @@ func GetExerciseStatistics(userID uint) (*ExerciseStatistics, error) {
 		}
 	}
 
-	now := time.Now().In(location)
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, location)
+	today := calendarDate(time.Now().In(location))
 	weekStart := today.AddDate(0, 0, -7)
-	activityStart := time.Date(today.Year(), today.Month()-5, 1, 0, 0, 0, 0, location)
-	rangeEnd := today.AddDate(0, 0, 1)
+	activityStart := time.Date(today.Year(), today.Month()-5, 1, 0, 0, 0, 0, time.UTC)
 
 	// finished_at stores UTC without a timezone. Group by local calendar day
 	// before counting so daylight saving changes never split a streak.
@@ -118,11 +122,11 @@ func GetExerciseStatistics(userID uint) (*ExerciseStatistics, error) {
 			COUNT(*) FILTER (WHERE status = ?) AS completed,
 			COUNT(*) FILTER (WHERE status = ?) AS failed
 		FROM exercises
-		WHERE user_id = ? AND deleted_at IS NULL AND finished_at < ?
-			AND (status = ? OR (status = ? AND finished_at >= ?))
+		WHERE user_id = ? AND deleted_at IS NULL AND finished_at IS NOT NULL
+			AND status IN (?, ?)
 		GROUP BY 1 ORDER BY 1
 	`, today.Format(time.DateOnly), zone, enums.ExerciseStatusCompleted, enums.ExerciseStatusFailed,
-		userID, rangeEnd.UTC(), enums.ExerciseStatusCompleted, enums.ExerciseStatusFailed, weekStart.UTC()).Scan(&days).Error; err != nil {
+		userID, enums.ExerciseStatusCompleted, enums.ExerciseStatusFailed).Scan(&days).Error; err != nil {
 		return nil, err
 	}
 
@@ -155,12 +159,14 @@ func GetExerciseStatistics(userID uint) (*ExerciseStatistics, error) {
 	type vocabularyActivityRow struct {
 		CreatedAt time.Time
 	}
+	// Include a day on either side for UTC offsets. The date map below
+	// selects the exact local range without constructing local midnights.
 	var vocabularyRows []vocabularyActivityRow
 	if err := db.DB.Raw(`
 		SELECT created_at
 		FROM vocabulary
 		WHERE user_id = ? AND created_at >= ? AND created_at < ?
-	`, userID, activityStart.UTC(), rangeEnd.UTC()).Scan(&vocabularyRows).Error; err != nil {
+	`, userID, activityStart.AddDate(0, 0, -1), today.AddDate(0, 0, 2)).Scan(&vocabularyRows).Error; err != nil {
 		return nil, err
 	}
 
