@@ -588,3 +588,29 @@ test('starting practice from a streak returns to updated statistics', async ({ p
     await expect(streak).toContainText('Сегодняшний день засчитан')
     await expect(streak.getByRole('link')).toHaveCount(0)
 })
+
+test('plays the visible prompt without submitting or clearing a typed answer', async ({ page }) => {
+    const calls = await setup(page, {
+        ...audioExercise,
+        type: 'basic/reversed',
+        question_word: 'carta',
+        question_word_id: 'prompt',
+        audio_word_id: null,
+        language: 'it',
+        answer_language: 'en',
+    })
+    await page.goto('/quiz')
+    const input = page.getByRole('textbox')
+    await input.fill('pap')
+    const play = page.getByRole('button', { name: 'Play audio' })
+    const request = page.waitForRequest('**/words/prompt/pronunciation')
+    await play.click()
+    await request
+    await expect(page.getByRole('button', { name: 'Pause audio' })).toBeVisible()
+    await input.press('Shift+Enter')
+    await expect(play).toBeVisible()
+    await play.press('Enter')
+    await expect(page.getByRole('button', { name: 'Pause audio' })).toBeVisible()
+    await expect(input).toHaveValue('pap')
+    expect(calls.answers).toEqual([])
+})

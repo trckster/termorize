@@ -21,6 +21,7 @@ type RandomExerciseResult struct {
 	QuestionWord                 string
 	Language                     enums.Language
 	AnswerLanguage               enums.Language
+	QuestionWordID               *uuid.UUID
 	AudioWordID                  *uuid.UUID
 	Options                      []string
 	Cards                        []ExerciseMatchCard
@@ -291,13 +292,17 @@ func createWebExercise(
 	} else if isCharacterExerciseType(exerciseType) {
 		resultOptions = ShuffledAnswerCharacters(options[0].AnswerWord)
 	}
-	var audioWordID *uuid.UUID
-	if isAudioExerciseType(exerciseType) {
+	var questionWordID, audioWordID *uuid.UUID
+	if !exerciseType.IsGap() && !isDescriptionExerciseType(exerciseType) && !isMatchPairsExerciseType(exerciseType) {
 		wordID := vocabulary.Translation.Original.ID
 		if isReversedExerciseType(exerciseType) {
 			wordID = vocabulary.Translation.Translation.ID
 		}
-		audioWordID = &wordID
+		if isAudioExerciseType(exerciseType) {
+			audioWordID = &wordID
+		} else {
+			questionWordID = &wordID
+		}
 	}
 	return &RandomExerciseResult{
 		ExerciseID:                   exercise.ID,
@@ -305,6 +310,7 @@ func createWebExercise(
 		QuestionWord:                 questionWord,
 		Language:                     language,
 		AnswerLanguage:               answerLanguage,
+		QuestionWordID:               questionWordID,
 		AudioWordID:                  audioWordID,
 		Options:                      resultOptions,
 		Description:                  description,

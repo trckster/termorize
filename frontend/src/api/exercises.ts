@@ -105,6 +105,7 @@ export type RandomExercise = {
     question_word: string
     language: string
     answer_language: string
+    question_word_id?: string | null
     audio_word_id?: string | null
     description?: string
     show_ignore_language_suggestion: boolean
