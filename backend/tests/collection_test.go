@@ -347,20 +347,36 @@ func TestCreateCollectionInvalidJSON(t *testing.T) {
 	assert.Contains(t, body, "error")
 }
 
-func TestCreateCollectionAdminByNonAdminForbidden(t *testing.T) {
-	testkit.Truncate(t)
+func TestCreateCollectionIgnoresClientFlagsAfterRoleChange(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		isAdmin bool
+	}{
+		{"promoted to admin", true},
+		{"demoted to regular user", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testkit.Truncate(t)
+			user := testkit.CreateUser(t, func(u *models.User) { u.IsAdmin = !tc.isAdmin })
+			cookie := testkit.AuthCookie(user)
+			require.NoError(t, db.DB.Model(&user).Update("is_admin", tc.isAdmin).Error)
 
-	user := testkit.CreateUser(t)
+			rec := testkit.Request(t, http.MethodPost, "/api/collections", map[string]any{
+				"title":        "Animals",
+				"is_admin":     !tc.isAdmin,
+				"is_published": tc.isAdmin,
+			}, cookie)
+			testkit.RequireStatus(t, rec, http.StatusCreated)
 
-	rec := testkit.AuthedRequest(t, user, http.MethodPost, "/api/collections", map[string]any{
-		"title":    "Global",
-		"is_admin": true,
-	})
-	testkit.RequireStatus(t, rec, http.StatusForbidden)
-
-	var body map[string]any
-	testkit.DecodeJSON(t, rec, &body)
-	assert.Equal(t, "only admins can manage global collections", body["error"])
+			var body services.CollectionDetail
+			testkit.DecodeJSON(t, rec, &body)
+			assert.Equal(t, tc.isAdmin, body.IsAdmin)
+			assert.Equal(t, !tc.isAdmin, body.IsPublished)
+			stored := collectionFindByID(t, body.ID)
+			assert.Equal(t, tc.isAdmin, stored.IsAdmin)
+			assert.Equal(t, !tc.isAdmin, stored.IsPublished)
+		})
+	}
 }
 
 func TestCreateAdminCollectionDraftLifecycle(t *testing.T) {
@@ -369,8 +385,7 @@ func TestCreateAdminCollectionDraftLifecycle(t *testing.T) {
 	admin := testkit.CreateUser(t, testkit.WithAdmin())
 
 	rec := testkit.AuthedRequest(t, admin, http.MethodPost, "/api/collections", map[string]any{
-		"title":    "Global",
-		"is_admin": true,
+		"title": "Global",
 	})
 	testkit.RequireStatus(t, rec, http.StatusCreated)
 

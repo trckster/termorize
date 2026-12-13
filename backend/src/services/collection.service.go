@@ -21,8 +21,7 @@ import (
 )
 
 type CreateCollectionRequest struct {
-	Title   string `json:"title" binding:"required"`
-	IsAdmin bool   `json:"is_admin"`
+	Title string `json:"title" binding:"required"`
 }
 
 type AddCollectionTranslationRequest struct {
@@ -103,21 +102,19 @@ type AddCollectionToVocabularyResult struct {
 const collectionNotFoundError = "collection not found"
 const collectionForbiddenError = "you don't have access to this collection"
 const collectionTitleRequiredError = "collection title can't be empty"
-const collectionAdminForbiddenError = "only admins can manage global collections"
 const invalidInviteTokenError = "invalid invite link"
 const aiPromptRequiredError = "prompt can't be empty"
 const aiGenerationUnavailableError = "ai generation is not configured"
 const aiGenerationFailedError = "request to OpenRouter failed"
 
 var (
-	ErrCollectionNotFound       = errors.New(collectionNotFoundError)
-	ErrCollectionForbidden      = errors.New(collectionForbiddenError)
-	ErrCollectionTitleRequired  = errors.New(collectionTitleRequiredError)
-	ErrCollectionAdminForbidden = errors.New(collectionAdminForbiddenError)
-	ErrInvalidInviteToken       = errors.New(invalidInviteTokenError)
-	ErrAIPromptRequired         = errors.New(aiPromptRequiredError)
-	ErrAIGenerationUnavailable  = errors.New(aiGenerationUnavailableError)
-	ErrAIGenerationFailed       = errors.New(aiGenerationFailedError)
+	ErrCollectionNotFound      = errors.New(collectionNotFoundError)
+	ErrCollectionForbidden     = errors.New(collectionForbiddenError)
+	ErrCollectionTitleRequired = errors.New(collectionTitleRequiredError)
+	ErrInvalidInviteToken      = errors.New(invalidInviteTokenError)
+	ErrAIPromptRequired        = errors.New(aiPromptRequiredError)
+	ErrAIGenerationUnavailable = errors.New(aiGenerationUnavailableError)
+	ErrAIGenerationFailed      = errors.New(aiGenerationFailedError)
 )
 
 func CollectionNotFoundError(err error) bool {
@@ -125,7 +122,7 @@ func CollectionNotFoundError(err error) bool {
 }
 
 func CollectionForbiddenError(err error) bool {
-	return errors.Is(err, ErrCollectionForbidden) || errors.Is(err, ErrCollectionAdminForbidden)
+	return errors.Is(err, ErrCollectionForbidden)
 }
 
 func CollectionTitleRequiredError(err error) bool {
@@ -650,14 +647,9 @@ func CreateCollection(userID uint, req CreateCollectionRequest) (*CollectionDeta
 		return nil, ErrCollectionTitleRequired
 	}
 
-	if req.IsAdmin {
-		isAdmin, err := userIsAdmin(db.DB, userID)
-		if err != nil {
-			return nil, err
-		}
-		if !isAdmin {
-			return nil, ErrCollectionAdminForbidden
-		}
+	isAdmin, err := userIsAdmin(db.DB, userID)
+	if err != nil {
+		return nil, err
 	}
 
 	token, err := GenerateInviteToken()
@@ -669,8 +661,8 @@ func CreateCollection(userID uint, req CreateCollectionRequest) (*CollectionDeta
 	collection := models.Collection{
 		Title:       title,
 		OwnerID:     &owner,
-		IsAdmin:     req.IsAdmin,
-		IsPublished: !req.IsAdmin,
+		IsAdmin:     isAdmin,
+		IsPublished: !isAdmin,
 		InviteToken: token,
 	}
 
