@@ -8,6 +8,8 @@ import { useToast } from '@/composables/useToast'
 import { Button } from '@/components/ui/button'
 import { useAuthStore } from '@/stores/auth.ts'
 import { useI18n } from '@/composables/useI18n'
+import SettingsPushSection from '@/components/SettingsPushSection.vue'
+import { useSettingsStore } from '@/stores/settings'
 import SettingsCommonSection from '@/components/SettingsCommonSection.vue'
 import SettingsAppearanceSection from '@/components/SettingsAppearanceSection.vue'
 import SettingsLanguagesSection from '@/components/SettingsLanguagesSection.vue'
@@ -17,6 +19,7 @@ import { formatDate } from '@/lib/utils.ts'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
 const authStore = useAuthStore()
+const settingsStore = useSettingsStore()
 const { t } = useI18n()
 const { addToast } = useToast()
 const commonSection = ref<InstanceType<typeof SettingsCommonSection>>()
@@ -93,6 +96,10 @@ const guestExpiresAt = computed(() => user.value?.guest_expires_at ?? null)
                 <SettingsAppearanceSection />
                 <SettingsLanguagesSection ref="languagesSection" :settings="userSettings" />
                 <SettingsExercisesSection ref="exercisesSection" :settings="userSettings" />
+                <SettingsPushSection
+                    v-if="settingsStore.settings?.push_public_key"
+                    :public-key="settingsStore.settings.push_public_key"
+                />
                 <SettingsTelegramSection
                     id="settings-telegram"
                     ref="telegramSection"

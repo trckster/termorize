@@ -1,9 +1,16 @@
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { checkPush, disconnectPush } from '@/lib/push'
+import { ref, computed, watch } from 'vue'
 import { authApi, type TelegramLoginCallbackPayload, type User } from '@/api/auth.ts'
 
 export const useAuthStore = defineStore('auth', () => {
     const user = ref<User | null>(null)
+    watch(
+        () => user.value?.id,
+        (id) => {
+            if (id) void checkPush().catch(() => {})
+        }
+    )
     const isAuthenticated = computed(() => !!user.value)
     const hasCheckedAuth = ref(false)
 
@@ -22,6 +29,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
 
     const logout = async () => {
+        await disconnectPush().catch(() => {})
         await authApi.logout()
         user.value = null
     }

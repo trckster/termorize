@@ -5,6 +5,7 @@ import (
 	nethttp "net/http"
 	"slices"
 	"strings"
+	"termorize/src/config"
 	"termorize/src/enums"
 	"termorize/src/http/validators"
 	"termorize/src/models"
@@ -45,7 +46,8 @@ type UpdateTranslationTargetLanguageRequest struct {
 
 func GetSettings(c *gin.Context) {
 	c.JSON(nethttp.StatusOK, gin.H{
-		"languages": enums.AllLanguages(),
+		"languages":       enums.AllLanguages(),
+		"push_public_key": config.GetVAPIDPublicKey(),
 	})
 }
 

@@ -1,0 +1,130 @@
+package tests
+
+import (
+	"encoding/base64"
+	"io"
+	"net/http"
+	"termorize/src/config"
+	"termorize/src/services"
+	"termorize/src/testkit"
+	"testing"
+
+	webpush "github.com/SherClockHolmes/webpush-go"
+	"github.com/stretchr/testify/require"
+)
+
+const pushRoute = "/api/push-subscriptions"
+
+func configurePush(t *testing.T) {
+	t.Helper()
+	private, public, err := webpush.GenerateVAPIDKeys()
+	require.NoError(t, err)
+	t.Cleanup(config.LoadEnv)
+	t.Setenv("VAPID_PRIVATE_KEY", private)
+	t.Setenv("VAPID_CONTACT", "test@example.org")
+	config.LoadEnv()
+	settings := testkit.Request(t, http.MethodGet, "/api/settings", nil)
+	testkit.RequireStatus(t, settings, http.StatusOK)
+	require.Contains(t, settings.Body.String(), public)
+	require.NotContains(t, settings.Body.String(), private)
+}
+
+func subscription(t *testing.T, endpoint string) webpush.Subscription {
+	t.Helper()
+	_, key, err := webpush.GenerateVAPIDKeys()
+	require.NoError(t, err)
+	return webpush.Subscription{Endpoint: endpoint, Keys: webpush.Keys{
+		Auth: base64.RawURLEncoding.EncodeToString(make([]byte, 16)), P256dh: key,
+	}}
+}
+
+func TestPushSubscriptionOwnership(t *testing.T) {
+	testkit.Truncate(t)
+	configurePush(t)
+	owner, other := testkit.CreateUser(t), testkit.CreateUser(t)
+	device := subscription(t, "https://web.push.apple.com/device")
+	testkit.RequireStatus(t, testkit.Request(t, http.MethodPut, pushRoute, device), http.StatusUnauthorized)
+	for range 2 {
+		testkit.RequireStatus(t, testkit.AuthedRequest(t, owner, http.MethodPut, pushRoute, device), http.StatusNoContent)
+	}
+	testkit.RequireStatus(t, testkit.AuthedRequest(t, other, http.MethodPut, pushRoute, device), http.StatusConflict)
+	testkit.RequireStatus(t, testkit.AuthedRequest(t, other, http.MethodPost, pushRoute+"/test", device), http.StatusGone)
+	testkit.RequireStatus(t, testkit.AuthedRequest(t, other, http.MethodDelete, pushRoute, device), http.StatusNoContent)
+	status := func(want bool) {
+		t.Helper()
+		rec := testkit.AuthedRequest(t, owner, http.MethodPost, pushRoute+"/status", device)
+		testkit.RequireStatus(t, rec, http.StatusOK)
+		var body struct {
+			Enabled bool `json:"enabled"`
+		}
+		testkit.DecodeJSON(t, rec, &body)
+		require.Equal(t, want, body.Enabled)
+	}
+	status(true)
+	testkit.RequireStatus(t, testkit.AuthedRequest(t, owner, http.MethodDelete, pushRoute, device), http.StatusNoContent)
+	status(false)
+}
+
+func TestPushRejectsInvalidSubscriptions(t *testing.T) {
+	testkit.Truncate(t)
+	configurePush(t)
+	user := testkit.CreateUser(t)
+	for _, endpoint := range []string{"http://web.push.apple.com/device", "https://example.org/device", "https://fcm.googleapis.com:444/send", "https://web.push.apple.com@example.org/send", "https://127.0.0.1/send"} {
+		testkit.RequireStatus(t, testkit.AuthedRequest(t, user, http.MethodPut, pushRoute, subscription(t, endpoint)), http.StatusBadRequest)
+	}
+	invalid := subscription(t, "https://fcm.googleapis.com/wp/device")
+	invalid.Keys.P256dh = "invalid"
+	testkit.RequireStatus(t, testkit.AuthedRequest(t, user, http.MethodPut, pushRoute, invalid), http.StatusBadRequest)
+	t.Setenv("VAPID_PRIVATE_KEY", "")
+	config.LoadEnv()
+	testkit.RequireStatus(t, testkit.AuthedRequest(t, user, http.MethodPut, pushRoute, invalid), http.StatusServiceUnavailable)
+}
+
+type pushTransport func(*http.Request) (*http.Response, error)
+
+func (f pushTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestPushDelivery(t *testing.T) {
+	testkit.Truncate(t)
+	configurePush(t)
+	user := testkit.CreateUser(t)
+	phone := subscription(t, "https://web.push.apple.com/phone")
+	desktop := subscription(t, "https://updates.push.services.mozilla.com/wpush/v2/desktop")
+	tablet := subscription(t, "https://fcm.googleapis.com/wp/tablet")
+	for _, s := range []webpush.Subscription{phone, desktop, tablet} {
+		testkit.RequireStatus(t, testkit.AuthedRequest(t, user, http.MethodPut, pushRoute, s), http.StatusNoContent)
+	}
+	other := testkit.CreateUser(t)
+	testkit.RequireStatus(t, testkit.AuthedRequest(t, other, http.MethodPut, pushRoute, subscription(t, "https://web.push.apple.com/other")), http.StatusNoContent)
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	var sent []string
+	http.DefaultTransport = pushTransport(func(req *http.Request) (*http.Response, error) {
+		require.Equal(t, http.MethodPost, req.Method)
+		require.Equal(t, "aes128gcm", req.Header.Get("Content-Encoding"))
+		require.Contains(t, req.Header.Get("Authorization"), "vapid t=")
+		data, err := io.ReadAll(req.Body)
+		require.NoError(t, err)
+		require.NotEmpty(t, data)
+		require.NotContains(t, string(data), "private message")
+		sent = append(sent, req.URL.String())
+		code := http.StatusCreated
+		switch req.URL.String() {
+		case desktop.Endpoint:
+			code = http.StatusGone
+		case tablet.Endpoint:
+			code = http.StatusServiceUnavailable
+		}
+		return &http.Response{StatusCode: code, Body: http.NoBody}, nil
+	})
+	testkit.RequireStatus(t, testkit.AuthedRequest(t, user, http.MethodPost, pushRoute+"/test", phone), http.StatusNoContent)
+	testkit.RequireStatus(t, testkit.AuthedRequest(t, user, http.MethodPost, pushRoute+"/test", phone), http.StatusTooManyRequests)
+	require.Equal(t, []string{phone.Endpoint}, sent)
+	sent = nil
+	message := services.PushMessage{Body: "private message", Path: "/quiz"}
+	require.ErrorIs(t, services.SendPush(t.Context(), user.ID, message), services.ErrPushFailed)
+	require.ElementsMatch(t, []string{phone.Endpoint, desktop.Endpoint, tablet.Endpoint}, sent)
+	sent = nil
+	require.ErrorIs(t, services.SendPush(t.Context(), user.ID, message), services.ErrPushFailed)
+	require.ElementsMatch(t, []string{phone.Endpoint, tablet.Endpoint}, sent)
+}

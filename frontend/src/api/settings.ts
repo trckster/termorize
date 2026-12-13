@@ -3,6 +3,7 @@ import type { User, UserSettings } from '@/api/auth.ts'
 
 export interface Settings {
     languages: string[]
+    push_public_key?: string
 }
 
 export interface UpdateSettingsPayload extends UserSettings {}

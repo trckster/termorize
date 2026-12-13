@@ -458,3 +458,99 @@ test.describe('iPhone install hint', () => {
         await expect(hint).toHaveCount(0)
     })
 })
+
+test('push is opt-in per browser, can be tested, and disconnects on sign out', async ({ page }) => {
+    await setup(page, true)
+    const endpoint = 'https://web.push.apple.com/device'
+    const requests: string[] = []
+    await page.route('**/api/settings', (route) =>
+        route.fulfill({ json: { languages: ['en', 'it'], push_public_key: 'AQID' } })
+    )
+    await page.route('**/api/push-subscriptions**', (route) => {
+        const request = route.request()
+        expect(request.postDataJSON().endpoint).toBe(endpoint)
+        requests.push(request.method() + ' ' + new URL(request.url()).pathname)
+        return route.fulfill({ status: 204 })
+    })
+    await page.addInitScript((endpoint) => {
+        Object.defineProperty(Notification, 'permission', { value: 'default' })
+        let subscribed = false
+        const subscription = {
+            endpoint,
+            options: {},
+            toJSON: () => ({ endpoint, keys: { auth: 'auth', p256dh: 'key' } }),
+            unsubscribe: async () => {
+                subscribed = false
+            },
+        }
+        const registration = {
+            pushManager: {
+                getSubscription: async () => (subscribed ? subscription : null),
+                subscribe: async () => {
+                    if (!navigator.userActivation.isActive) throw new Error('Missing user gesture')
+                    subscribed = true
+                    return subscription
+                },
+            },
+        }
+        Object.defineProperty(navigator, 'serviceWorker', {
+            value: {
+                getRegistration: async () => registration,
+                register: async () => registration,
+                ready: Promise.resolve(registration),
+            },
+        })
+    }, endpoint)
+    await page.goto('/settings')
+    const enable = page.getByRole('button', { name: 'Enable notifications' })
+    await expect(enable).toBeEnabled()
+    expect(requests).toEqual([])
+    await enable.click()
+    await page.getByRole('button', { name: 'Send test notification' }).click()
+    await expect(page.getByText('Test notification sent.')).toBeVisible()
+    await page.getByRole('button', { name: 'Turn off', exact: true }).click()
+    await enable.click()
+    await expect(page.getByRole('button', { name: 'Send test notification' })).toBeVisible()
+    await page.locator('header [aria-haspopup="menu"]').click()
+    await page.getByRole('menuitem', { name: 'Logout' }).click()
+    await expect
+        .poll(() => requests)
+        .toEqual([
+            'PUT /api/push-subscriptions',
+            'POST /api/push-subscriptions/test',
+            'DELETE /api/push-subscriptions',
+            'PUT /api/push-subscriptions',
+            'DELETE /api/push-subscriptions',
+        ])
+})
+
+test('a subscription missing from the signed-in account is revoked without subscribing again', async ({ page }) => {
+    await setup(page, true)
+    await page.route('**/api/settings', (route) =>
+        route.fulfill({ json: { languages: ['en', 'it'], push_public_key: 'AQID' } })
+    )
+    await page.route('**/api/push-subscriptions/status', (route) => route.fulfill({ json: { enabled: false } }))
+    await page.addInitScript(() => {
+        Object.defineProperty(Notification, 'permission', { value: 'granted' })
+        const registration = {
+            pushManager: {
+                getSubscription: async () => ({
+                    endpoint: 'https://web.push.apple.com/previous',
+                    unsubscribe: async () => {
+                        document.body.dataset.revoked = 'yes'
+                    },
+                }),
+            },
+        }
+        Object.defineProperty(navigator, 'serviceWorker', {
+            value: {
+                getRegistration: async () => registration,
+                register: async () => registration,
+                ready: Promise.resolve(registration),
+            },
+        })
+    })
+    await page.goto('/settings')
+    await expect(page.locator('body')).toHaveAttribute('data-revoked', 'yes')
+    await expect(page.getByRole('button', { name: 'Enable notifications' })).toBeEnabled()
+})
