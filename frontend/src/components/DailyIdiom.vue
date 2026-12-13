@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { installHintOpen } from '@/lib/pwa'
 import LoadingShape from '@/components/LoadingShape.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Languages } from '@lucide/vue'
@@ -83,7 +84,7 @@ onBeforeUnmount(() => {
     >
         <h2 id="daily-idiom-title" class="text-base font-medium text-muted-foreground">{{ t.dailyIdiomTitle }}</h2>
         <DailyIdiomHint
-            v-if="daily?.idiom && !loading && !failed"
+            v-if="!installHintOpen && daily?.idiom && !loading && !failed"
             :target="section"
         />
         <div class="mt-4 space-y-3" aria-live="polite" :aria-busy="loading">

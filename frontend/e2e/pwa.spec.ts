@@ -204,6 +204,8 @@ test('standalone opens at sign-in or translation based on the existing session',
     await setup(page, true)
     await page.goto('/')
     await expect(page).toHaveURL(/\/translation$/)
+    await expect(page.getByRole('dialog', { name: 'Open Termorize like an app' })).toHaveCount(0)
+    expect(await page.evaluate(() => localStorage.getItem('termorize:install-hint-shown'))).toBeNull()
 })
 
 test('Android browser suppresses installation when the app is already installed', async ({ page }) => {
@@ -386,4 +388,67 @@ test('public install page shows instructions and handles a late prompt', async (
     await offerInstall(page, 'accepted')
     await install(page).click()
     await expect(page.getByRole('status').filter({ hasText: 'Termorize is installed.' })).toBeVisible()
+})
+
+test('install hint shows browser steps once even if reloaded before dismissal', async ({ page }) => {
+    await setup(page, true)
+    await page.goto('/translation')
+    const hint = page.getByRole('dialog', { name: 'Open Termorize like an app' })
+    await expect(hint).toContainText('Open the three-dot menu')
+    await page.reload()
+    await expect(page.locator('nav').first()).toBeVisible()
+    await expect(hint).toHaveCount(0)
+})
+
+test('install hint responds to a native offer and closes after installation', async ({ page }) => {
+    await setup(page, true)
+    await page.goto('/translation')
+    const hint = page.getByRole('dialog', { name: 'Open Termorize like an app' })
+    await expect(hint).toBeVisible()
+    await offerInstall(page, 'accepted')
+    await hint.getByRole('button', { name: 'Install Termorize' }).click()
+    await expect(hint).toHaveCount(0)
+})
+
+test('Telegram offers the public install link and remembers dismissal', async ({ page }) => {
+    await setup(page, true, true)
+    await page.goto('/translation')
+    const hint = page.getByRole('dialog', { name: 'Open Termorize like an app' })
+    await expect(hint.getByRole('link')).toHaveAttribute('href', /\/install$/)
+    await hint.getByRole('button', { name: 'Got it' }).click()
+    await expect(hint).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByRole('navigation').first()).toBeVisible()
+    await expect(hint).toHaveCount(0)
+})
+
+test.describe('desktop install hint', () => {
+    test.use({
+        userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/133.0.0.0 Safari/537.36',
+        viewport: { width: 1440, height: 900 },
+    })
+
+    test('waits for a native offer and closes after cancellation', async ({ page }) => {
+        await setup(page, true)
+        await page.goto('/translation')
+        await expect(page.getByRole('navigation').first()).toBeVisible()
+        const hint = page.getByRole('dialog', { name: 'Open Termorize like an app' })
+        await expect(hint).toHaveCount(0)
+        await offerInstall(page, 'dismissed')
+        await expect(hint).toBeVisible()
+        await install(page).click()
+        await expect(hint).toHaveCount(0)
+    })
+})
+
+test.describe('iPhone install hint', () => {
+    test.use({ userAgent: iphone })
+    test('shows Share instructions and closes on Escape', async ({ page }) => {
+        await setup(page, true)
+        await page.goto('/translation')
+        const hint = page.getByRole('dialog', { name: 'Open Termorize like an app' })
+        await expect(hint).toContainText('Add to Home Screen')
+        await page.keyboard.press('Escape')
+        await expect(hint).toHaveCount(0)
+    })
 })

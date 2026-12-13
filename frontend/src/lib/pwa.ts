@@ -11,6 +11,7 @@ const standalone = window.matchMedia('(display-mode: standalone)')
 export const inAppWindow = ref(standalone.matches || !!(navigator as Navigator & { standalone?: boolean }).standalone)
 const prompt = shallowRef<InstallPrompt>()
 export const installed = ref(false)
+export const installHintOpen = ref(false)
 const embedded = window.top !== window || isTelegramWebApp()
 const ua = navigator.userAgent
 const android = /Android/i.test(ua) && !/; wv\)/i.test(ua)

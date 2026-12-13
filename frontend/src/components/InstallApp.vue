@@ -7,7 +7,8 @@ import { useI18n } from '@/composables/useI18n'
 import { installMethod, requestInstall } from '@/lib/pwa'
 
 const { t, locale } = useI18n(navigator.language.split('-')[0])
-const props = defineProps<{ showSteps?: boolean }>()
+const props = defineProps<{ showSteps?: boolean; hint?: boolean }>()
+const emit = defineEmits<{ promptFinished: [] }>()
 const telegram = isTelegramWebApp()
 const installUrl = new URL('/install', window.location.origin).href
 function openBrowser(event: MouseEvent) {
@@ -21,8 +22,8 @@ function openBrowser(event: MouseEvent) {
     }
 }
 const expanded = ref(!!props.showSteps && !!installMethod.value && installMethod.value !== 'prompt')
-watch(installMethod, () => {
-    expanded.value = false
+watch(installMethod, (method) => {
+    expanded.value = !!props.hint && !!method && method !== 'prompt'
 })
 
 async function install() {
@@ -32,6 +33,7 @@ async function install() {
     }
     try {
         await requestInstall()
+        emit('promptFinished')
     } catch {
         expanded.value = true
     }
@@ -54,7 +56,7 @@ async function install() {
     </div>
     <div v-else-if="installMethod || expanded" :lang="locale">
         <button
-            v-if="installMethod"
+            v-if="installMethod && (!hint || installMethod === 'prompt')"
             type="button"
             class="inline-flex min-h-11 items-center gap-2.5 rounded-md text-foreground hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             :aria-expanded="installMethod === 'prompt' ? undefined : expanded"
