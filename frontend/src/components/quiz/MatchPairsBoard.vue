@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingShape from '@/components/LoadingShape.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ComponentPublicInstance } from 'vue'
 import type { ExerciseMatchCard, MatchPairResult } from '@/api/exercises.ts'
 import type { MatchCardShortcut } from '@/lib/matchShortcuts.ts'
@@ -619,10 +620,7 @@ onBeforeUnmount(() => {
             v-if="isSubmitting"
             class="absolute inset-x-0 bottom-8 z-20 mx-auto flex w-fit items-center gap-2 rounded-md border border-border bg-background px-3 py-2 text-sm text-muted-foreground shadow-sm"
         >
-            <span
-                class="quiz-inline-spinner h-4 w-4 rounded-full border-2 border-muted-foreground/35 border-t-muted-foreground"
-                aria-hidden="true"
-            ></span>
+            <LoadingShape class="h-4 w-4 text-muted-foreground" />
             {{ checkingText }}
         </div>
     </div>
@@ -708,16 +706,6 @@ onBeforeUnmount(() => {
     color: color-mix(in oklab, hsl(var(--destructive)) 78%, hsl(var(--foreground)));
 }
 
-.quiz-inline-spinner {
-    animation: quiz-spin 0.7s linear infinite;
-}
-
-@keyframes quiz-spin {
-    to {
-        transform: rotate(360deg);
-    }
-}
-
 @keyframes quiz-match-connector-draw {
     from {
         stroke-dashoffset: 1;
@@ -774,10 +762,6 @@ onBeforeUnmount(() => {
 
     .quiz-match-card {
         transition: none;
-    }
-
-    .quiz-inline-spinner {
-        animation: none;
     }
 }
 </style>

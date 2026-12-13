@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import LoadingShape from '@/components/LoadingShape.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { ArrowRight, BookOpen, Globe2, Loader2, UserRound } from '@lucide/vue'
+import { ArrowRight, BookOpen, Globe2, UserRound } from '@lucide/vue'
 import { useRoute } from 'vue-router'
 import { collectionsApi, type PublicCollectionDetail } from '@/api/collections'
 import PronunciationButton from '@/components/PronunciationButton.vue'
@@ -153,7 +154,7 @@ onBeforeUnmount(() => {
 
         <main class="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
             <div v-if="isLoading" class="flex min-h-[60vh] flex-col items-center justify-center gap-3" role="status">
-                <Loader2 class="h-6 w-6 animate-spin text-primary motion-reduce:animate-none" />
+                <LoadingShape class="h-6 w-6 text-primary" />
                 <p class="text-sm text-muted-foreground">{{ t.collectionPreviewLoading }}</p>
             </div>
 
@@ -226,10 +227,7 @@ onBeforeUnmount(() => {
                                 :disabled="isLoginBusy"
                                 @click="continueAsGuest"
                             >
-                                <Loader2
-                                    v-if="isGuestLoading"
-                                    class="h-4 w-4 animate-spin motion-reduce:animate-none"
-                                />
+                                <LoadingShape v-if="isGuestLoading" class="h-4 w-4" />
                                 <template v-else>
                                     {{ t.collectionPreviewTryGuest }}
                                     <ArrowRight class="h-4 w-4" />

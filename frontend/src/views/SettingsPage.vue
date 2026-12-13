@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import LoadingShape from '@/components/LoadingShape.vue'
 import InstallApp from '@/components/InstallApp.vue'
 import { computed, ref } from 'vue'
-import { Loader2, TriangleAlert } from '@lucide/vue'
+import { TriangleAlert } from '@lucide/vue'
 import { settingsApi } from '@/api/settings'
 import { useToast } from '@/composables/useToast'
 import { Button } from '@/components/ui/button'
@@ -138,7 +139,7 @@ const guestExpiresAt = computed(() => user.value?.guest_expires_at ?? null)
                     {{ validationError ? t.settingsNeedsReview : t.settingsUnsavedChanges }}
                 </p>
                 <Button :disabled="isSaving" class="shrink-0 rounded-full" @click="save">
-                    <Loader2 v-if="isSaving" class="motion-safe:animate-spin" aria-hidden="true" />
+                    <LoadingShape v-if="isSaving" class="size-4" aria-hidden="true" />
                     {{ isSaving ? t.saving : validationError ? t.settingsReview : t.save }}
                 </Button>
             </section>

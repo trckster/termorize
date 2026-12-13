@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import LoadingShape from '@/components/LoadingShape.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { LoaderCircle } from '@lucide/vue'
 import { adminApi, type Dictionary, type DictionaryImportJob } from '@/api/admin'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/composables/useI18n'
@@ -108,11 +108,7 @@ onBeforeUnmount(() => {
                 </a>
             </div>
             <Button variant="outline" :disabled="loading || loadError || starting || !!active" @click="start">
-                <LoaderCircle
-                    v-if="starting || active"
-                    class="mr-2 size-4 motion-safe:animate-spin"
-                    aria-hidden="true"
-                />
+                <LoadingShape v-if="starting || active" class="mr-2 size-4" aria-hidden="true" />
                 {{
                     active
                         ? t.dictionaryInProgress

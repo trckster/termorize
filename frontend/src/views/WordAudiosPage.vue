@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import LoadingShape from '@/components/LoadingShape.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Database, LoaderCircle, RotateCcw, Search } from '@lucide/vue'
+import { Database, RotateCcw, Search } from '@lucide/vue'
 import { adminApi, type AdminWordPronunciation } from '@/api/admin.ts'
 import type { PaginationData } from '@/api/pagination.ts'
 import AdminAudioButton from '@/components/AdminAudioButton.vue'
@@ -217,7 +218,7 @@ onBeforeUnmount(() => {
                                 :title="t.wordAudiosRegenerateLabel.replace('{word}', audio.word)"
                                 @click="regenerateAudio(audio)"
                             >
-                                <LoaderCircle v-if="regeneratingId === audio.id" class="motion-safe:animate-spin" />
+                                <LoadingShape v-if="regeneratingId === audio.id" class="size-4" />
                                 <RotateCcw v-else />
                             </Button>
                         </div>
@@ -307,10 +308,7 @@ onBeforeUnmount(() => {
                                             :disabled="regeneratingId !== null"
                                             @click="regenerateAudio(audio)"
                                         >
-                                            <LoaderCircle
-                                                v-if="regeneratingId === audio.id"
-                                                class="motion-safe:animate-spin"
-                                            />
+                                            <LoadingShape v-if="regeneratingId === audio.id" class="size-4" />
                                             <RotateCcw v-else />
                                             {{
                                                 regeneratingId === audio.id

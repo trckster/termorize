@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingShape from '@/components/LoadingShape.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { TriangleAlert, X } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -1337,7 +1338,7 @@ onBeforeUnmount(() => {
                         }}</Button>
                     </div>
                     <div v-else class="flex flex-col items-center gap-3">
-                        <div class="h-8 w-8 rounded-full border-b-2 border-primary motion-safe:animate-spin"></div>
+                        <LoadingShape class="size-8 text-primary" />
                         <QuizLoadingLabel />
                     </div>
                 </template>
@@ -1459,11 +1460,10 @@ onBeforeUnmount(() => {
                                     <span class="min-w-0 flex-1 break-words text-base font-semibold leading-snug">
                                         {{ option }}
                                     </span>
-                                    <span
+                                    <LoadingShape
                                         v-if="isChoiceAnswerPending && selectedChoiceIndex === index"
-                                        class="quiz-inline-spinner ml-auto h-4 w-4 shrink-0 rounded-full border-2 border-primary-foreground/35 border-t-primary-foreground"
-                                        aria-hidden="true"
-                                    ></span>
+                                        class="ml-auto h-4 w-4 shrink-0 text-primary-foreground"
+                                    />
                                 </button>
                             </div>
 
@@ -1575,11 +1575,10 @@ onBeforeUnmount(() => {
                                         type="submit"
                                         :disabled="isAnswerDisabled || !answer.trim()"
                                     >
-                                        <span
+                                        <LoadingShape
                                             v-if="isSubmitting"
-                                            class="quiz-inline-spinner mr-2 h-4 w-4 rounded-full border-2 border-primary-foreground/35 border-t-primary-foreground"
-                                            aria-hidden="true"
-                                        ></span>
+                                            class="mr-2 h-4 w-4 text-primary-foreground"
+                                        />
                                         {{ isSubmitting ? t.quizChecking : t.quizSubmit }}
                                     </Button>
                                 </div>
@@ -1772,7 +1771,7 @@ onBeforeUnmount(() => {
 
                 <template v-else-if="state === 'results'">
                     <div v-if="isLoadingResults" class="flex items-center justify-center py-8">
-                        <div class="h-6 w-6 rounded-full border-b-2 border-primary motion-safe:animate-spin"></div>
+                        <LoadingShape class="size-6 text-primary" />
                     </div>
 
                     <div v-else class="space-y-6">
@@ -1893,18 +1892,8 @@ onBeforeUnmount(() => {
     box-shadow: inset 0 0 0 1px hsl(var(--primary-foreground) / 0.18);
 }
 
-.quiz-inline-spinner {
-    animation: quiz-spin 0.7s linear infinite;
-}
-
 .quiz-audio-undo-progress {
     animation: quiz-audio-undo-deplete 5s linear forwards;
-}
-
-@keyframes quiz-spin {
-    to {
-        transform: rotate(360deg);
-    }
 }
 
 @keyframes quiz-audio-undo-deplete {
@@ -1919,10 +1908,6 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
     .quiz-choice-button {
         transition: none;
-    }
-
-    .quiz-inline-spinner {
-        animation: none;
     }
 
     .quiz-audio-undo-progress {

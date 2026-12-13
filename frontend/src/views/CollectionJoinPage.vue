@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import LoadingShape from '@/components/LoadingShape.vue'
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Loader2 } from '@lucide/vue'
 import { collectionsApi } from '@/api/collections'
 import { Button } from '@/components/ui/button'
 import Header from '@/components/Header.vue'
@@ -59,7 +59,7 @@ watch(
             <main class="px-4 py-4 sm:px-6 sm:py-8">
                 <div class="mx-auto flex min-h-72 max-w-md flex-col items-center justify-center text-center">
                     <div v-if="isLoading" class="flex flex-col items-center gap-3" role="status">
-                        <Loader2 class="h-6 w-6 animate-spin text-muted-foreground motion-reduce:animate-none" />
+                        <LoadingShape class="h-6 w-6 text-muted-foreground" />
                         <p class="text-sm text-muted-foreground">{{ t.collectionJoinLoading }}</p>
                     </div>
 

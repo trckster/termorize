@@ -4,8 +4,9 @@ let stopCurrentAudio: (() => void) | null = null
 </script>
 
 <script setup lang="ts">
+import LoadingShape from '@/components/LoadingShape.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { CircleAlert, LoaderCircle, Pause, Play } from '@lucide/vue'
+import { CircleAlert, Pause, Play } from '@lucide/vue'
 import { adminApi } from '@/api/admin.ts'
 
 type PlaybackStatus = 'idle' | 'loading' | 'playing' | 'error'
@@ -121,7 +122,7 @@ onBeforeUnmount(() => {
         :title="status === 'error' ? formatLabel(errorLabel) : buttonLabel"
         @click="togglePlayback"
     >
-        <LoaderCircle v-if="status === 'loading'" class="size-4 motion-safe:animate-spin" aria-hidden="true" />
+        <LoadingShape v-if="status === 'loading'" class="size-4" aria-hidden="true" />
         <Pause v-else-if="status === 'playing'" class="size-4 fill-current" aria-hidden="true" />
         <CircleAlert v-else-if="status === 'error'" class="size-4 text-destructive" aria-hidden="true" />
         <Play v-else class="size-4 fill-current" aria-hidden="true" />

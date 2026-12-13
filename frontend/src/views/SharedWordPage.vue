@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import LoadingShape from '@/components/LoadingShape.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Loader2 } from '@lucide/vue'
 import { vocabularyApi, type VocabularyShare } from '@/api/vocabulary'
 import { useAuthStore } from '@/stores/auth'
 import { useI18n } from '@/composables/useI18n'
@@ -110,7 +110,7 @@ onBeforeUnmount(() => {
             :class="{ 'flex grow flex-col items-center justify-center text-center': loading || !share }"
         >
             <div v-if="loading" class="flex items-center gap-3 text-muted-foreground" role="status">
-                <Loader2 class="h-5 w-5 animate-spin motion-reduce:animate-none" />{{ t.vocabularyShareLoading }}
+                <LoadingShape class="h-5 w-5" />{{ t.vocabularyShareLoading }}
             </div>
             <template v-else-if="share">
                 <h1 class="mb-8 text-xl font-semibold">{{ t.vocabularyShareWordTitle }}</h1>
@@ -151,9 +151,7 @@ onBeforeUnmount(() => {
                             :disabled="busy || loginBusy"
                             @click="save"
                         >
-                            <Loader2 v-if="busy" class="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none" />{{
-                                t.vocabularyShareSave
-                            }}
+                            <LoadingShape v-if="busy" class="mr-2 h-4 w-4" />{{ t.vocabularyShareSave }}
                         </Button>
                         <template v-if="!hasPermanentAccount">
                             <p class="text-sm text-muted-foreground">{{ t.vocabularyShareSignInHint }}</p>

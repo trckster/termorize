@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import LoadingShape from '@/components/LoadingShape.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { LoaderCircle, RotateCcw, Search } from '@lucide/vue'
+import { RotateCcw, Search } from '@lucide/vue'
 import { adminApi, type AdminWordDescription, type DescriptionModel, type DescriptionPreview } from '@/api/admin'
 import { Button } from '@/components/ui/button'
 import {
@@ -196,7 +197,7 @@ onBeforeUnmount(() => {
                             :disabled="!!generatingId || !models.length"
                             @click="regenerate(description)"
                         >
-                            <LoaderCircle v-if="generatingId === description.id" class="mr-2 size-4 animate-spin" />
+                            <LoadingShape v-if="generatingId === description.id" class="mr-2 size-4" />
                             <RotateCcw v-else class="mr-2 size-4" />
                             {{ t.descriptionsRegenerate }}
                         </Button>
@@ -277,9 +278,7 @@ onBeforeUnmount(() => {
                 <DialogFooter class="gap-2">
                     <Button variant="outline" :disabled="approving" @click="discard">{{ t.descriptionsCancel }}</Button>
                     <Button :disabled="approving" @click="approve"
-                        ><LoaderCircle v-if="approving" class="mr-2 size-4 animate-spin" />{{
-                            t.descriptionsApprove
-                        }}</Button
+                        ><LoadingShape v-if="approving" class="mr-2 size-4" />{{ t.descriptionsApprove }}</Button
                     >
                 </DialogFooter>
             </DialogContent>

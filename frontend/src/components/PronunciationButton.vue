@@ -18,12 +18,7 @@
         :title="buttonTitle"
         @click="togglePlayback"
     >
-        <LoaderCircle
-            v-if="status === 'loading'"
-            :class="prominent ? 'size-5' : 'size-[18px]'"
-            class="motion-safe:animate-spin"
-            aria-hidden="true"
-        />
+        <LoadingShape v-if="status === 'loading'" :class="prominent ? 'size-5' : 'size-[18px]'" aria-hidden="true" />
         <Pause
             v-else-if="status === 'playing'"
             :class="prominent ? 'size-5' : 'size-[18px]'"
@@ -53,8 +48,9 @@ let deactivateCurrentPronunciation: (() => void) | null = null
 </script>
 
 <script setup lang="ts">
+import LoadingShape from '@/components/LoadingShape.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { CircleAlert, LoaderCircle, Pause, Volume2 } from '@lucide/vue'
+import { CircleAlert, Pause, Volume2 } from '@lucide/vue'
 import { pronunciationApi } from '@/api/pronunciation.ts'
 import { Kbd } from '@/components/ui/kbd'
 
