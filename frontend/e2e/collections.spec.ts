@@ -61,7 +61,7 @@ for (const isAdmin of [true, false]) {
             (req) => req.method() === 'POST' && new URL(req.url()).pathname === '/api/collections'
         )
         await page.getByRole('button', { name: 'New Collection' }).first().click()
-        expect((await create).postDataJSON()).toEqual({ title: expect.any(String), is_admin: isAdmin })
+        expect((await create).postDataJSON()).toEqual({ title: expect.any(String) })
         await expect(page).toHaveURL(/\/collections\/one$/)
         const button = (name: string) => page.getByRole('button', { name, exact: true })
         await expect(button('Add Translation').first()).toBeVisible()

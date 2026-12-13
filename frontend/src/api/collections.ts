@@ -82,10 +82,9 @@ export const collectionsApi = {
         return apiCall<CollectionDetail>(`/collections/${id}`).then(unwrapBody)
     },
 
-    async createCollection(title: string, isAdmin: boolean): Promise<CollectionDetail> {
+    async createCollection(title: string): Promise<CollectionDetail> {
         return apiCall<CollectionDetail>('/collections', 'POST', {
             title,
-            is_admin: isAdmin,
         }).then(unwrapBody)
     },
 
