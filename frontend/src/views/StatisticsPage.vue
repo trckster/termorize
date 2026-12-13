@@ -5,6 +5,7 @@ import { Activity, AlertCircle, Ban, CheckCircle2 } from '@lucide/vue'
 import { useI18n } from '@/composables/useI18n'
 import { formatNumber } from '@/lib/utils.ts'
 import VocabularyLearningChart from '@/components/statistics/VocabularyLearningChart.vue'
+import PracticeStreak from '@/components/statistics/PracticeStreak.vue'
 import WeeklyExerciseChart from '@/components/statistics/WeeklyExerciseChart.vue'
 import VocabularyActivityGrid from '@/components/statistics/VocabularyActivityGrid.vue'
 
@@ -12,6 +13,7 @@ const { t } = useI18n()
 
 const statistics = ref<ExerciseStatistics>({
     vocabulary_learning: { not_started: 0, beginning: 0, developing: 0, confident: 0, mastered: 0 },
+    streak: { current: 0, best: 0 },
     in_progress: 0,
     done: 0,
     failed: 0,
@@ -117,6 +119,12 @@ onMounted(() => {
                     {{ t.commonRetry }}
                 </button>
             </div>
+
+            <PracticeStreak
+                v-if="!isLoading && !errorMessage && statistics.streak"
+                :streak="statistics.streak"
+                :activity="statistics.exercise_activity"
+            />
 
             <section
                 :aria-label="t.statisticsLabel"

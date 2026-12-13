@@ -29,6 +29,7 @@ func buildStatisticsMenuText(userID uint, t BotTexts) (string, error) {
 		fmt.Sprintf(t.MenuStatisticsPendingFormat, vocabularyStatistics.Pending),
 		"",
 		t.MenuStatisticsExercises,
+		fmt.Sprintf(t.MenuStatisticsStreakFormat, exerciseStatistics.Streak.Current, exerciseStatistics.Streak.Best),
 		fmt.Sprintf(t.MenuStatisticsTotalFormat, totalExercises),
 		fmt.Sprintf(t.MenuStatisticsInProgressFormat, exerciseStatistics.InProgress),
 		fmt.Sprintf(t.MenuStatisticsSuccessfulFormat, exerciseStatistics.Done),

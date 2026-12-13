@@ -213,7 +213,13 @@ type VocabularyLearningDistribution struct {
 	Mastered   int64 `json:"mastered"`
 }
 
+type ExerciseStreak struct {
+	Current int `json:"current"`
+	Best    int `json:"best"`
+}
+
 type ExerciseStatistics struct {
+	Streak             ExerciseStreak                 `json:"streak" gorm:"-"`
 	VocabularyLearning VocabularyLearningDistribution `json:"vocabulary_learning" gorm:"-"`
 	InProgress         int64                          `json:"in_progress" gorm:"column:in_progress"`
 	Done               int64                          `json:"done" gorm:"column:done"`

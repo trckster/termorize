@@ -12,6 +12,7 @@ export type VocabularyLearningDistribution = {
 }
 
 export type ExerciseStatistics = {
+    streak: { current: number; best: number }
     vocabulary_learning: VocabularyLearningDistribution
     in_progress: number
     done: number

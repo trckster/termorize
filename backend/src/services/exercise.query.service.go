@@ -102,36 +102,53 @@ func GetExerciseStatistics(userID uint) (*ExerciseStatistics, error) {
 	activityStart := time.Date(today.Year(), today.Month()-5, 1, 0, 0, 0, 0, location)
 	rangeEnd := today.AddDate(0, 0, 1)
 
-	type exerciseActivityRow struct {
-		Status     enums.ExerciseStatus
-		FinishedAt time.Time
+	// finished_at stores UTC without a timezone. Group by local calendar day
+	// before counting so daylight saving changes never split a streak.
+	zone := location.String()
+	if location == time.Local {
+		zone = "UTC"
 	}
-	var exerciseRows []exerciseActivityRow
-	if err := db.DB.Model(&models.Exercise{}).
-		Select("status, finished_at").
-		Where("user_id = ?", userID).
-		Where("status IN ?", []enums.ExerciseStatus{enums.ExerciseStatusCompleted, enums.ExerciseStatusFailed}).
-		Where("finished_at >= ? AND finished_at < ?", weekStart.UTC(), rangeEnd.UTC()).
-		Find(&exerciseRows).Error; err != nil {
+	var days []struct {
+		DaysAgo   int
+		Completed int64
+		Failed    int64
+	}
+	if err := db.DB.Raw(`
+		SELECT ?::date - ((finished_at AT TIME ZONE 'UTC') AT TIME ZONE ?)::date AS days_ago,
+			COUNT(*) FILTER (WHERE status = ?) AS completed,
+			COUNT(*) FILTER (WHERE status = ?) AS failed
+		FROM exercises
+		WHERE user_id = ? AND deleted_at IS NULL AND finished_at < ?
+			AND (status = ? OR (status = ? AND finished_at >= ?))
+		GROUP BY 1 ORDER BY 1
+	`, today.Format(time.DateOnly), zone, enums.ExerciseStatusCompleted, enums.ExerciseStatusFailed,
+		userID, rangeEnd.UTC(), enums.ExerciseStatusCompleted, enums.ExerciseStatusFailed, weekStart.UTC()).Scan(&days).Error; err != nil {
 		return nil, err
 	}
 
-	exerciseByDate := make(map[string]int, 8)
-	statistics.ExerciseActivity = make([]ExerciseDailyActivity, 0, 8)
 	for day := weekStart; !day.After(today); day = day.AddDate(0, 0, 1) {
-		date := day.Format("2006-01-02")
-		statistics.ExerciseActivity = append(statistics.ExerciseActivity, ExerciseDailyActivity{Date: date})
-		exerciseByDate[date] = len(statistics.ExerciseActivity) - 1
+		statistics.ExerciseActivity = append(statistics.ExerciseActivity, ExerciseDailyActivity{Date: day.Format(time.DateOnly)})
 	}
-	for _, row := range exerciseRows {
-		index, ok := exerciseByDate[row.FinishedAt.In(location).Format("2006-01-02")]
-		if !ok {
+	run, previous, start := 0, -1, 0
+	for _, day := range days {
+		index := len(statistics.ExerciseActivity) - 1 - day.DaysAgo
+		if index >= 0 && index < len(statistics.ExerciseActivity) {
+			statistics.ExerciseActivity[index].Completed = day.Completed
+			statistics.ExerciseActivity[index].Failed = day.Failed
+		}
+		if day.Completed == 0 || day.DaysAgo < 0 {
 			continue
 		}
-		if row.Status == enums.ExerciseStatusCompleted {
-			statistics.ExerciseActivity[index].Completed++
-		} else {
-			statistics.ExerciseActivity[index].Failed++
+		if day.DaysAgo != previous+1 {
+			run = 0
+			start = day.DaysAgo
+		}
+		run++
+		previous = day.DaysAgo
+		statistics.Streak.Best = max(statistics.Streak.Best, run)
+		// A run beginning yesterday is still active until today ends.
+		if start <= 1 {
+			statistics.Streak.Current = run
 		}
 	}
 
