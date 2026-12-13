@@ -201,7 +201,23 @@ test('show a loader on the deleting row, recover on failure and collapse on succ
     )
     const next = page.getByText('word 3', { exact: true })
     const before = (await next.boundingBox())!.y
+    // Freeze the row mid-collapse without relying on the browser's frame rate.
+    await button.evaluate((element) => {
+        const row = element.closest<HTMLElement>('[aria-busy]')!
+        const animate = row.animate.bind(row)
+        row.animate = (frames, options) => {
+            const animation = animate(frames, options)
+            animation.pause()
+            animation.currentTime = Number(animation.effect!.getComputedTiming().endTime) * 0.7
+            return animation
+        }
+    })
     await button.click({ modifiers: ['Shift'] })
+    const row = page.locator('div[aria-busy="true"]').filter({ has: button })
+    await expect(row).toHaveCSS('opacity', '0')
+    const midway = (await next.boundingBox())!.y
+    expect(midway).toBeLessThan(before)
+    await row.evaluate((element) => element.getAnimations()[0].finish())
     await expect(button).toHaveCount(0)
-    expect((await next.boundingBox())!.y).toBeLessThan(before)
+    expect((await next.boundingBox())!.y).toBeLessThan(midway)
 })
