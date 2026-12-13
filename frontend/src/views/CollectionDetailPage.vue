@@ -95,18 +95,32 @@
 
                     <div class="w-full lg:w-auto lg:max-w-lg">
                         <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap lg:justify-end">
-                            <Button
-                                size="sm"
-                                class="w-full sm:w-auto"
-                                :disabled="collection.vocabulary_count === 0"
-                                :aria-describedby="
-                                    collection.vocabulary_count === 0 ? 'collection-practice-hint' : undefined
-                                "
-                                @click="startPractice"
-                            >
-                                <Play class="mr-2 h-4 w-4" />
-                                {{ t.collectionPracticeStart }}
-                            </Button>
+                            <Tooltip :disabled="collection.vocabulary_count !== 0">
+                                <TooltipTrigger as-child>
+                                    <span
+                                        class="inline-flex"
+                                        :tabindex="collection.vocabulary_count === 0 ? 0 : undefined"
+                                    >
+                                        <Button
+                                            size="sm"
+                                            class="w-full sm:w-auto"
+                                            :disabled="collection.vocabulary_count === 0"
+                                            :aria-description="
+                                                collection.vocabulary_count === 0
+                                                    ? t.collectionPracticeUnavailable
+                                                    : undefined
+                                            "
+                                            @click="startPractice"
+                                        >
+                                            <Play class="mr-2 h-4 w-4" />
+                                            {{ t.collectionPracticeStart }}
+                                        </Button>
+                                    </span>
+                                </TooltipTrigger>
+                                <TooltipContent side="top" class="max-w-xs">
+                                    {{ t.collectionPracticeUnavailable }}
+                                </TooltipContent>
+                            </Tooltip>
                             <Button
                                 v-if="canManage && collection.is_admin"
                                 :variant="collection.is_published ? 'outline' : 'default'"
@@ -122,20 +136,29 @@
                                 </template>
                                 {{ collection.is_published ? t.collectionUnpublish : t.collectionPublish }}
                             </Button>
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                class="w-full sm:w-auto"
-                                :disabled="!inviteLink"
-                                :aria-describedby="!inviteLink ? 'collection-share-hint' : undefined"
-                                @click="copyInviteLink"
-                            >
-                                <Check v-if="justCopied" class="mr-2 h-4 w-4 text-success" />
-                                <Share2 v-else class="mr-2 h-4 w-4" />
-                                <span aria-live="polite">{{
-                                    justCopied ? t.collectionCopied : t.collectionShare
-                                }}</span>
-                            </Button>
+                            <Tooltip :disabled="!!inviteLink">
+                                <TooltipTrigger as-child>
+                                    <span class="inline-flex" :tabindex="!inviteLink ? 0 : undefined">
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            class="w-full sm:w-auto"
+                                            :disabled="!inviteLink"
+                                            :aria-description="!inviteLink ? t.collectionShareUnavailable : undefined"
+                                            @click="copyInviteLink"
+                                        >
+                                            <Check v-if="justCopied" class="mr-2 h-4 w-4 text-success" />
+                                            <Share2 v-else class="mr-2 h-4 w-4" />
+                                            <span aria-live="polite">{{
+                                                justCopied ? t.collectionCopied : t.collectionShare
+                                            }}</span>
+                                        </Button>
+                                    </span>
+                                </TooltipTrigger>
+                                <TooltipContent side="top" class="max-w-xs">
+                                    {{ t.collectionShareUnavailable }}
+                                </TooltipContent>
+                            </Tooltip>
                             <Dialog v-if="canManage">
                                 <DialogTrigger as-child>
                                     <Button
@@ -175,20 +198,6 @@
                                 </DialogContent>
                             </Dialog>
                         </div>
-                        <p
-                            v-if="collection.vocabulary_count === 0"
-                            id="collection-practice-hint"
-                            class="mt-1 text-xs text-muted-foreground lg:ml-auto lg:max-w-sm lg:text-right"
-                        >
-                            {{ t.collectionPracticeUnavailable }}
-                        </p>
-                        <p
-                            v-if="!inviteLink"
-                            id="collection-share-hint"
-                            class="mt-1 text-xs text-muted-foreground lg:ml-auto lg:max-w-sm lg:text-right"
-                        >
-                            {{ t.collectionShareUnavailable }}
-                        </p>
                     </div>
                 </div>
 
@@ -494,6 +503,7 @@ import { useToast } from '@/composables/useToast.ts'
 import LanguageSelector from '@/components/LanguageSelector.vue'
 import PronunciationButton from '@/components/PronunciationButton.vue'
 import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
     Dialog,
     DialogClose,
