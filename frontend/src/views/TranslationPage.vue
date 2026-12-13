@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import LoadingShape from '@/components/LoadingShape.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowUpDown, Loader2 } from '@lucide/vue'
+import { ArrowUpDown } from '@lucide/vue'
 import { settingsApi } from '@/api/settings.ts'
 import { dailyIdiomApi, type DailyIdiom as DailyIdiomData } from '@/api/dailyIdiom'
 import { idiomLanguages, type ActiveIdiom, matchesIdiom } from '@/lib/idiomTranslation'
@@ -787,7 +787,7 @@ onBeforeUnmount(() => {
                                 </Button>
                             </DialogClose>
                             <Button type="submit" :disabled="isSavingVocabulary || !isEditableVocabularyPairValid">
-                                <Loader2 v-if="isSavingVocabulary" class="motion-safe:animate-spin" />
+                                <LoadingShape v-if="isSavingVocabulary" class="size-4" />
                                 {{ isSavingVocabulary ? t.translationSaving : t.translationSaveToVocabulary }}
                             </Button>
                         </DialogFooter>
@@ -831,7 +831,7 @@ onBeforeUnmount(() => {
                             :aria-label="t.translationTranslating"
                             class="absolute inset-0 flex items-center justify-center bg-background/50 rounded-lg"
                         >
-                            <LoadingShape class="size-8" />
+                            <LoadingShape class="size-8 text-primary" />
                         </div>
                     </div>
                     <div class="flex min-h-11 items-center justify-between gap-3">
@@ -894,7 +894,7 @@ onBeforeUnmount(() => {
                             :aria-label="t.translationTranslating"
                             class="absolute inset-0 flex items-center justify-center bg-background/50 rounded-lg"
                         >
-                            <LoadingShape class="size-8" />
+                            <LoadingShape class="size-8 text-primary" />
                         </div>
                     </div>
                     <div class="flex min-h-11 items-center justify-between gap-3">

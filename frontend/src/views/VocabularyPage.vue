@@ -62,9 +62,9 @@
                                             class="min-h-11 w-full rounded-md border border-border bg-background px-3 py-2 pr-9 text-base text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary sm:text-sm"
                                             @input="handleTranslationTargetInput"
                                         />
-                                        <Loader2
+                                        <LoadingShape
                                             v-if="isSuggestingTranslation"
-                                            class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground"
+                                            class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
                                         />
                                     </div>
                                 </div>
@@ -81,7 +81,7 @@
                             </div>
                             <DialogFooter class="justify-center sm:justify-center pt-4">
                                 <Button type="submit" :disabled="isAdding || !isFormValid">
-                                    <Loader2 v-if="isAdding" class="mr-2 h-4 w-4 animate-spin" />
+                                    <LoadingShape v-if="isAdding" class="mr-2 h-4 w-4" />
                                     {{ isAdding ? t.adding : t.vocabularyAddButton }}
                                 </Button>
                             </DialogFooter>
@@ -106,7 +106,7 @@
                         class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground"
                         role="status"
                     >
-                        <Loader2 aria-hidden="true" class="h-4 w-4 animate-spin" />
+                        <LoadingShape aria-hidden="true" class="h-4 w-4" />
                         <span class="sr-only">{{ t.vocabularyLoading }}</span>
                     </span>
                 </div>
@@ -323,10 +323,7 @@
                                                 @click="handleDelete(item.id)"
                                                 :disabled="deletingId === item.id"
                                             >
-                                                <Loader2
-                                                    v-if="deletingId === item.id"
-                                                    class="mr-2 h-4 w-4 animate-spin"
-                                                />
+                                                <LoadingShape v-if="deletingId === item.id" class="mr-2 h-4 w-4" />
                                                 {{ deletingId === item.id ? t.deleting : t.delete }}
                                             </Button>
                                         </DialogClose>
@@ -387,6 +384,7 @@
 </template>
 
 <script setup lang="ts">
+import LoadingShape from '@/components/LoadingShape.vue'
 import VocabularyShare from '@/components/VocabularyShare.vue'
 import PartOfSpeechLabel from '@/components/PartOfSpeechLabel.vue'
 import { vocabularyApi, type VocabularyItem } from '@/api/vocabulary.ts'
@@ -414,7 +412,7 @@ import type { PaginationData } from '@/api/pagination.ts'
 import { formatRelativeTime, formatDate, formatNumber } from '@/lib/utils.ts'
 import { Progress } from '@/components/ui/progress'
 import { Kbd } from '@/components/ui/kbd'
-import { Trash2, Loader2, Plus } from '@lucide/vue'
+import { Trash2, Plus } from '@lucide/vue'
 import { useToast } from '@/composables/useToast.ts'
 import { createTranslationAutofill } from '@/lib/translationAutofill.ts'
 import { isEditableVocabularyShortcut } from '@/lib/translationPageState.ts'

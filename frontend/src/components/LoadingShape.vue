@@ -7,17 +7,18 @@ const paths = [
     'M8 2 H16 L22 8 V16 L16 22 H8 L2 16 V8 Z',
     'M2 2 L15 3 4 12 20 10 9 21 22 22',
 ]
-let nextShape = 0
 </script>
 
 <script setup lang="ts">
-const path = paths[nextShape]
-const zigzag = nextShape === paths.length - 1
-nextShape = (nextShape + 1) % paths.length
+const index = Math.floor(Math.random() * paths.length)
+const path = paths[index]
+const zigzag = index === paths.length - 1
 </script>
 
 <template>
-    <div v-if="!path" aria-hidden="true" class="rounded-full border-b-2 border-primary motion-safe:animate-spin"></div>
+    <span v-if="!path" aria-hidden="true" class="inline-block shrink-0">
+        <span class="block size-full rounded-full border-b-2 border-current motion-safe:animate-spin"></span>
+    </span>
     <svg
         v-else
         viewBox="0 0 24 24"
@@ -25,7 +26,7 @@ nextShape = (nextShape + 1) % paths.length
         stroke="currentColor"
         stroke-linejoin="round"
         aria-hidden="true"
-        class="text-primary"
+        class="shrink-0"
     >
         <!-- Shorter, wider strokes taper the moving segment at both ends. -->
         <g class="trail" :class="{ zigzag }">

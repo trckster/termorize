@@ -10,7 +10,7 @@
             </router-link>
 
             <div v-if="isLoading && !collection" class="flex min-h-72 items-center justify-center">
-                <Loader2 class="h-6 w-6 animate-spin text-muted-foreground" />
+                <LoadingShape class="h-6 w-6 text-muted-foreground" />
             </div>
 
             <div
@@ -115,7 +115,7 @@
                                 :disabled="isPublishing"
                                 @click="handleTogglePublish"
                             >
-                                <Loader2 v-if="isPublishing" class="mr-2 h-4 w-4 animate-spin" />
+                                <LoadingShape v-if="isPublishing" class="mr-2 h-4 w-4" />
                                 <template v-else>
                                     <EyeOff v-if="collection.is_published" class="mr-2 h-4 w-4" />
                                     <Globe v-else class="mr-2 h-4 w-4" />
@@ -167,7 +167,7 @@
                                                 :disabled="isDeleting"
                                                 @click="handleDelete"
                                             >
-                                                <Loader2 v-if="isDeleting" class="mr-2 h-4 w-4 animate-spin" />
+                                                <LoadingShape v-if="isDeleting" class="mr-2 h-4 w-4" />
                                                 {{ isDeleting ? t.deleting : t.delete }}
                                             </Button>
                                         </DialogClose>
@@ -214,7 +214,7 @@
                             </div>
                             <DialogFooter class="justify-center sm:justify-center pt-2">
                                 <Button type="submit" :disabled="isSavingTitle || editTitle.trim().length === 0">
-                                    <Loader2 v-if="isSavingTitle" class="mr-2 h-4 w-4 animate-spin" />
+                                    <LoadingShape v-if="isSavingTitle" class="mr-2 h-4 w-4" />
                                     {{ isSavingTitle ? t.saving : t.save }}
                                 </Button>
                             </DialogFooter>
@@ -239,7 +239,7 @@
                         "
                         @click="handleAddToVocabulary"
                     >
-                        <Loader2 v-if="isAddingToVocabulary" class="mr-2 h-4 w-4 animate-spin" />
+                        <LoadingShape v-if="isAddingToVocabulary" class="mr-2 h-4 w-4" />
                         <BookmarkPlus v-else class="mr-2 h-4 w-4" />
                         {{ addToVocabularyLabel }}
                     </Button>
@@ -301,9 +301,9 @@
                                             class="min-h-11 w-full rounded-md border border-border bg-background px-3 py-2 pr-9 text-base text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary sm:text-sm"
                                             @input="handleTranslationTargetInput"
                                         />
-                                        <Loader2
+                                        <LoadingShape
                                             v-if="isSuggestingTranslation"
-                                            class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground"
+                                            class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
                                         />
                                     </div>
                                 </div>
@@ -340,7 +340,7 @@
                             </label>
                             <DialogFooter class="justify-center sm:justify-center pt-2">
                                 <Button type="submit" :disabled="isAddingTranslation || !isTranslationFormValid">
-                                    <Loader2 v-if="isAddingTranslation" class="mr-2 h-4 w-4 animate-spin" />
+                                    <LoadingShape v-if="isAddingTranslation" class="mr-2 h-4 w-4" />
                                     {{ isAddingTranslation ? t.adding : t.collectionAddTranslationButton }}
                                 </Button>
                             </DialogFooter>
@@ -447,7 +447,7 @@
                                     :disabled="removingId === item.id"
                                     @click="handleRemoveTranslation(item.id)"
                                 >
-                                    <Loader2 v-if="removingId === item.id" class="h-4 w-4 animate-spin" />
+                                    <LoadingShape v-if="removingId === item.id" class="h-4 w-4" />
                                     <Trash2 v-else class="h-4 w-4" />
                                 </Button>
                             </div>
@@ -481,6 +481,7 @@
 </template>
 
 <script setup lang="ts">
+import LoadingShape from '@/components/LoadingShape.vue'
 import { collectionsApi, type CollectionDetail, type CollectionTranslation } from '@/api/collections.ts'
 import { translationApi } from '@/api/translation.ts'
 import { VueDraggable } from 'vue-draggable-plus'
@@ -513,7 +514,6 @@ import {
     Globe,
     GripVertical,
     ListChecks,
-    Loader2,
     Pencil,
     Play,
     Plus,

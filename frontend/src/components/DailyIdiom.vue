@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import LoadingShape from '@/components/LoadingShape.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Loader2, Languages } from '@lucide/vue'
+import { Languages } from '@lucide/vue'
 import { dailyIdiomApi, type DailyIdiom } from '@/api/dailyIdiom'
 import { Button } from '@/components/ui/button'
 import DailyIdiomHint from '@/components/DailyIdiomHint.vue'
@@ -105,7 +106,7 @@ onBeforeUnmount(() => {
                 role="status"
                 class="flex items-center justify-center gap-2 text-sm text-muted-foreground"
             >
-                <Loader2 class="size-4 motion-safe:animate-spin" aria-hidden="true" />
+                <LoadingShape class="size-4" aria-hidden="true" />
                 {{ t.dailyIdiomLoading }}
             </p>
             <div v-else-if="failed" class="flex flex-col items-center gap-3">

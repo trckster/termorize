@@ -48,7 +48,7 @@
                                         class="w-full sm:w-auto"
                                         :disabled="isGenerating || !isGenerateValid"
                                     >
-                                        <Loader2 v-if="isGenerating" class="mr-2 h-4 w-4 animate-spin" />
+                                        <LoadingShape v-if="isGenerating" class="mr-2 h-4 w-4" />
                                         {{ isGenerating ? t.collectionsGenerating : t.collectionsGenerateSubmit }}
                                     </Button>
                                     <span class="text-xs text-muted-foreground/70">Shift + Enter</span>
@@ -58,7 +58,7 @@
                     </Dialog>
 
                     <Button class="min-h-11 w-full px-3 sm:ml-2 sm:w-auto" :disabled="isCreating" @click="handleCreate">
-                        <Loader2 v-if="isCreating" class="mr-2 h-4 w-4 animate-spin" />
+                        <LoadingShape v-if="isCreating" class="mr-2 h-4 w-4" />
                         <Plus v-else class="h-4 w-4 mr-2" />
                         {{ t.collectionsCreateButton }}
                     </Button>
@@ -80,7 +80,7 @@
                         v-if="isLoading"
                         class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground"
                     >
-                        <Loader2 class="h-4 w-4 animate-spin" />
+                        <LoadingShape class="h-4 w-4" />
                     </span>
                 </div>
 
@@ -214,7 +214,7 @@
                     {{ hasActiveFilters ? t.collectionsNoResultsDescription : t.collectionsEmptyDescription }}
                 </p>
                 <Button v-if="!hasActiveFilters" class="mt-5" :disabled="isCreating" @click="handleCreate">
-                    <Loader2 v-if="isCreating" class="mr-2 h-4 w-4 animate-spin" />
+                    <LoadingShape v-if="isCreating" class="mr-2 h-4 w-4" />
                     <Plus v-else class="mr-2 h-4 w-4" />
                     {{ t.collectionsCreateButton }}
                 </Button>
@@ -252,6 +252,7 @@
 </template>
 
 <script setup lang="ts">
+import LoadingShape from '@/components/LoadingShape.vue'
 import { collectionsApi, type CollectionSummary } from '@/api/collections.ts'
 import type { PaginationData } from '@/api/pagination.ts'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -275,7 +276,7 @@ import {
     DialogTitle,
     DialogTrigger,
 } from '@/components/ui/dialog'
-import { Loader2, Play, Plus, Sparkles } from '@lucide/vue'
+import { Play, Plus, Sparkles } from '@lucide/vue'
 
 const { t, saves } = useI18n()
 const router = useRouter()

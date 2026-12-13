@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import LoadingShape from '@/components/LoadingShape.vue'
 import { onMounted, onBeforeUnmount, ref } from 'vue'
-import { ArrowDown, RefreshCw } from '@lucide/vue'
+import { ArrowDown } from '@lucide/vue'
 
 const threshold = 50
 const distance = ref(0)
@@ -74,7 +75,7 @@ onBeforeUnmount(() => {
             translate: '0 ' + (refreshing ? 0 : Math.min(distance - threshold, 0)) + 'px',
         }"
     >
-        <RefreshCw v-if="refreshing" class="size-5 animate-spin" />
+        <LoadingShape v-if="refreshing" class="size-5" />
         <ArrowDown v-else class="size-5 transition-transform" :class="{ 'rotate-180': distance >= threshold }" />
     </div>
 </template>
