@@ -1,12 +1,26 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { Download, ChevronUp, Share } from '@lucide/vue'
+import { isTelegramWebApp } from '@/lib/telegram'
+import { ExternalLink, Download, ChevronUp, Share } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/composables/useI18n'
 import { installMethod, requestInstall } from '@/lib/pwa'
 
 const { t, locale } = useI18n(navigator.language.split('-')[0])
-const expanded = ref(false)
+const props = defineProps<{ showSteps?: boolean }>()
+const telegram = isTelegramWebApp()
+const installUrl = new URL('/install', window.location.origin).href
+function openBrowser(event: MouseEvent) {
+    const app = window.Telegram?.WebApp
+    if (!app?.openLink) return
+    try {
+        app.openLink(installUrl)
+        event.preventDefault()
+    } catch {
+        // Leave the native link active for older clients.
+    }
+}
+const expanded = ref(!!props.showSteps && !!installMethod.value && installMethod.value !== 'prompt')
 watch(installMethod, () => {
     expanded.value = false
 })
@@ -25,7 +39,20 @@ async function install() {
 </script>
 
 <template>
-    <div v-if="installMethod || expanded" :lang="locale">
+    <div v-if="telegram" :lang="locale">
+        <a
+            :href="installUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex min-h-11 items-center gap-2 text-sm font-semibold hover:underline"
+            @click="openBrowser"
+        >
+            <img src="/icons/termorize-192.png" width="26" height="26" alt="" class="rounded-[7px]" />
+            {{ t.installExternal }}
+            <ExternalLink class="size-4" aria-hidden="true" />
+        </a>
+    </div>
+    <div v-else-if="installMethod || expanded" :lang="locale">
         <button
             v-if="installMethod"
             type="button"
