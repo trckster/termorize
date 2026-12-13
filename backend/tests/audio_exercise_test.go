@@ -18,6 +18,23 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestQuizPronunciationUsesPromptWord(t *testing.T) {
+	testkit.Truncate(t)
+	user := testkit.CreateUser(t)
+	vocabulary := exerciseSeedVocabulary(t, user.ID, "paper", "carta", enums.LanguageEn, enums.LanguageIt)
+	for kind, expected := range map[enums.ExerciseType]uuid.UUID{
+		enums.ExerciseTypeBasicDirect:        vocabulary.Translation.Original.ID,
+		enums.ExerciseTypeBasicReversed:      vocabulary.Translation.Translation.ID,
+		enums.ExerciseTypeCharactersDirect:   vocabulary.Translation.Original.ID,
+		enums.ExerciseTypeCharactersReversed: vocabulary.Translation.Translation.ID,
+	} {
+		exercise, err := services.CreateRandomExerciseOfTypes(user.ID, kind)
+		require.NoError(t, err)
+		require.NotNil(t, exercise.QuestionWordID)
+		assert.Equal(t, expected, *exercise.QuestionWordID)
+	}
+}
+
 func TestAudioExerciseDirectionsAndScoring(t *testing.T) {
 	testkit.Truncate(t)
 	user := testkit.CreateUser(t)

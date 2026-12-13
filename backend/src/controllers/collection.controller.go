@@ -404,6 +404,7 @@ func CreateCollectionPracticeExercise(c *gin.Context) {
 		"question_word":                   result.QuestionWord,
 		"language":                        result.Language,
 		"answer_language":                 result.AnswerLanguage,
+		"question_word_id":                result.QuestionWordID,
 		"audio_word_id":                   result.AudioWordID,
 		"options":                         result.Options,
 		"cards":                           result.Cards,

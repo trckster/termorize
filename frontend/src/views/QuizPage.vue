@@ -838,7 +838,7 @@ function handleKeydown(event: KeyboardEvent) {
         return
     }
 
-    if (state.value === 'question' && isAudioQuestion.value && event.shiftKey && event.key === 'Enter') {
+    if (state.value === 'question' && audioButtonRef.value && event.shiftKey && event.key === 'Enter') {
         event.preventDefault()
         if (!event.repeat && !isAnswerDisabled.value) {
             focusAnswerFromAudioButton()
@@ -846,6 +846,8 @@ function handleKeydown(event: KeyboardEvent) {
         }
         return
     }
+
+    if (event.target === audioButtonRef.value?.$el && (event.key === 'Enter' || event.key === ' ')) return
 
     if (state.value === 'question' && isAudioQuestion.value && audioIgnoreState.value !== 'idle') {
         return
@@ -1425,10 +1427,24 @@ onBeforeUnmount(() => {
                                 </p>
                             </div>
 
-                            <div v-else class="text-center">
-                                <p class="break-words text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">
+                            <div v-else class="flex items-center justify-center gap-1 text-center">
+                                <p
+                                    class="min-w-0 break-words text-3xl font-semibold leading-tight tracking-tight sm:text-4xl"
+                                >
                                     {{ currentExercise?.question_word }}
                                 </p>
+                                <PronunciationButton
+                                    v-if="currentExercise?.question_word_id"
+                                    ref="audioButtonRef"
+                                    :word-id="currentExercise.question_word_id"
+                                    :word="currentExercise.question_word"
+                                    :listen-label="t.quizAudioListen"
+                                    :pause-label="t.quizAudioPause"
+                                    :loading-label="t.quizAudioLoading"
+                                    :error-label="t.quizAudioError"
+                                    :shortcut="AUDIO_SHORTCUT"
+                                    @click.capture="focusAnswerFromAudioButton"
+                                />
                             </div>
 
                             <div
