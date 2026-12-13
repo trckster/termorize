@@ -29,7 +29,8 @@ export const useAuthStore = defineStore('auth', () => {
     }
 
     const logout = async () => {
-        await disconnectPushOnLogout().catch(() => {})
+        const signingOut = user.value
+        await disconnectPushOnLogout(() => !user.value || user.value === signingOut).catch(() => {})
         await authApi.logout()
         user.value = null
     }

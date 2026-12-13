@@ -12,6 +12,8 @@ export function supportsPush() {
     )
 }
 
+let verifiedSubscription: PushSubscription | null = null
+
 async function currentSubscription() {
     if (!supportsPush()) return null
     const registration = await navigator.serviceWorker.getRegistration('/')
@@ -19,6 +21,7 @@ async function currentSubscription() {
 }
 
 async function removeSubscription(subscription: PushSubscription) {
+    if (verifiedSubscription?.endpoint === subscription.endpoint) verifiedSubscription = null
     // Revoke locally even when the session has expired or the server is unreachable.
     await Promise.all([
         apiCall('/push-subscriptions', 'DELETE', { endpoint: subscription.endpoint }),
@@ -26,31 +29,29 @@ async function removeSubscription(subscription: PushSubscription) {
     ])
 }
 
-export async function disconnectPush(signal?: AbortSignal) {
+export async function disconnectPush() {
     const subscription = await currentSubscription()
-    if (subscription && !signal?.aborted) await removeSubscription(subscription)
+    if (subscription) await removeSubscription(subscription)
 }
 
-export async function disconnectPushOnLogout() {
-    // A slow push provider must not prevent the session cookie from being cleared.
+export async function disconnectPushOnLogout(stillCurrent: () => boolean) {
+    // Limit how long logout waits, but let a slow lookup finish revoking this browser.
     if (!supportsPush()) return
-    const controller = new AbortController()
-    const timer = window.setTimeout(() => controller.abort(), 1500)
-    try {
-        await Promise.race([
-            disconnectPush(controller.signal),
-            new Promise<void>((resolve) =>
-                controller.signal.addEventListener('abort', () => resolve(), { once: true })
-            ),
-        ])
-    } finally {
-        window.clearTimeout(timer)
-    }
+    const known = verifiedSubscription
+    const revokeCurrent = currentSubscription().then((current) => {
+        // Another tab may have replaced the subscription since the last check.
+        if (current && current.endpoint !== known?.endpoint && stillCurrent()) return removeSubscription(current)
+    })
+    await Promise.race([
+        Promise.allSettled([known && removeSubscription(known), revokeCurrent]),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 1500)),
+    ])
 }
 
 // Never carry a previous account's opt-in into a new session.
 export async function checkPush(publicKey?: string) {
     const subscription = await currentSubscription()
+    verifiedSubscription = null
     if (!subscription) return null
     const { body } = await apiCall<{ enabled: boolean }>('/push-subscriptions/status', 'POST', {
         endpoint: subscription.endpoint,
@@ -65,6 +66,7 @@ export async function checkPush(publicKey?: string) {
         await removeSubscription(subscription)
         return null
     }
+    verifiedSubscription = subscription
     return subscription
 }
 
@@ -80,6 +82,7 @@ export async function enablePush(registration: ServiceWorkerRegistration, public
     })
     try {
         await apiCall('/push-subscriptions', 'PUT', subscription.toJSON())
+        verifiedSubscription = subscription
         return subscription
     } catch (error) {
         await subscription.unsubscribe()

@@ -515,6 +515,9 @@ test('push is opt-in per browser, can be tested, and disconnects on sign out', a
     await page.getByRole('button', { name: 'Turn off', exact: true }).click()
     await enable.click()
     await expect(page.getByRole('button', { name: 'Send test notification' })).toBeVisible()
+    await page.evaluate(() => {
+        navigator.serviceWorker.getRegistration = () => new Promise(() => {})
+    })
     stallDelete = true
     const signedOut = page.waitForRequest('**/api/logout', { timeout: 5000 })
     await page.locator('header [aria-haspopup="menu"]').click()
@@ -561,4 +564,36 @@ test('a subscription missing from the signed-in account is revoked without subsc
     await page.goto('/settings')
     await expect(page.locator('body')).toHaveAttribute('data-revoked', 'yes')
     await expect(page.getByRole('button', { name: 'Enable notifications' })).toBeEnabled()
+})
+
+test('sign-out allows a late subscription lookup to finish revoking the browser', async ({ page }) => {
+    await setup(page, true)
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'serviceWorker', {
+            value: {
+                getRegistration: async () => ({
+                    pushManager: {
+                        getSubscription: async () => {
+                            await new Promise((resolve) =>
+                                window.addEventListener('finish-lookup', resolve, { once: true })
+                            )
+                            return {
+                                endpoint: 'https://web.push.apple.com/slow',
+                                unsubscribe: async () => {
+                                    document.body.dataset.revoked = 'yes'
+                                },
+                            }
+                        },
+                    },
+                }),
+            },
+        })
+    })
+    await page.goto('/settings')
+    const signedOut = page.waitForRequest('**/api/logout', { timeout: 5000 })
+    await page.locator('header [aria-haspopup="menu"]').click()
+    await page.getByRole('menuitem', { name: 'Logout' }).click()
+    await signedOut
+    await page.evaluate(() => window.dispatchEvent(new Event('finish-lookup')))
+    await expect(page.locator('body')).toHaveAttribute('data-revoked', 'yes')
 })
