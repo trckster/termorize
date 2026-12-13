@@ -363,7 +363,7 @@ func TestCreateCollectionAdminByNonAdminForbidden(t *testing.T) {
 	assert.Equal(t, "only admins can manage global collections", body["error"])
 }
 
-func TestCreateCollectionAdminByAdmin(t *testing.T) {
+func TestCreateAdminCollectionDraftLifecycle(t *testing.T) {
 	testkit.Truncate(t)
 
 	admin := testkit.CreateUser(t, testkit.WithAdmin())
@@ -374,17 +374,55 @@ func TestCreateCollectionAdminByAdmin(t *testing.T) {
 	})
 	testkit.RequireStatus(t, rec, http.StatusCreated)
 
-	var body struct {
-		ID        uuid.UUID `json:"id"`
-		IsAdmin   bool      `json:"is_admin"`
-		SharePath string    `json:"share_path"`
-	}
-	testkit.DecodeJSON(t, rec, &body)
-	assert.True(t, body.IsAdmin)
-	assert.Contains(t, body.SharePath, "/collections/join/global-", "published global collections expose a share path")
+	var draft services.CollectionDetail
+	testkit.DecodeJSON(t, rec, &draft)
+	assert.True(t, draft.IsAdmin)
+	assert.False(t, draft.IsPublished)
+	assert.Empty(t, draft.SharePath)
+	assert.Empty(t, draft.Translations)
 
-	stored := collectionFindByID(t, body.ID)
+	stored := collectionFindByID(t, draft.ID)
 	assert.True(t, stored.IsAdmin)
+	assert.False(t, stored.IsPublished)
+
+	viewer := testkit.CreateUser(t)
+	path := "/api/collections/" + draft.ID.String()
+	publicPath := "/api/public/collection-invites/" + services.CollectionShareIdentifier(&stored)
+	checkVisibility := func(wantStatus, wantCount int) {
+		t.Helper()
+		list := testkit.AuthedRequest(t, viewer, http.MethodGet, "/api/collections", nil)
+		testkit.RequireStatus(t, list, http.StatusOK)
+		var catalog struct {
+			Data []struct{ ID uuid.UUID } `json:"data"`
+		}
+		testkit.DecodeJSON(t, list, &catalog)
+		require.Len(t, catalog.Data, wantCount)
+		if wantCount > 0 {
+			assert.Equal(t, draft.ID, catalog.Data[0].ID)
+		}
+		testkit.RequireStatus(t, testkit.AuthedRequest(t, viewer, http.MethodGet, path, nil), wantStatus)
+		testkit.RequireStatus(t, testkit.Request(t, http.MethodGet, publicPath, nil), wantStatus)
+	}
+
+	add := testkit.AuthedRequest(t, admin, http.MethodPost, path+"/translations", collectionAddTranslationPayload())
+	testkit.RequireStatus(t, add, http.StatusCreated)
+	checkVisibility(http.StatusNotFound, 0)
+
+	publish := testkit.AuthedRequest(t, admin, http.MethodPost, path+"/publish", map[string]any{"is_published": true})
+	testkit.RequireStatus(t, publish, http.StatusOK)
+	var published services.CollectionDetail
+	testkit.DecodeJSON(t, publish, &published)
+	assert.True(t, published.IsPublished)
+	assert.Len(t, published.Translations, 1)
+	assert.Equal(t, services.CollectionSharePath(&stored), published.SharePath)
+	checkVisibility(http.StatusOK, 1)
+
+	unpublish := testkit.AuthedRequest(t, admin, http.MethodPost, path+"/publish", map[string]any{"is_published": false})
+	testkit.RequireStatus(t, unpublish, http.StatusOK)
+	var hidden services.CollectionDetail
+	testkit.DecodeJSON(t, unpublish, &hidden)
+	assert.Empty(t, hidden.SharePath)
+	checkVisibility(http.StatusNotFound, 0)
 }
 
 // ===========================================================================
