@@ -12,7 +12,12 @@ export function supportsPush() {
     )
 }
 
-let verifiedSubscription: PushSubscription | null = null
+let session: { userID: number; subscription?: PushSubscription } | undefined
+
+export function setPushAccount(userID?: number) {
+    session = userID ? { userID } : undefined
+    if (session) void checkPush().catch(() => {})
+}
 
 async function currentSubscription() {
     if (!supportsPush()) return null
@@ -21,7 +26,7 @@ async function currentSubscription() {
 }
 
 async function removeSubscription(subscription: PushSubscription) {
-    if (verifiedSubscription?.endpoint === subscription.endpoint) verifiedSubscription = null
+    if (session?.subscription?.endpoint === subscription.endpoint) session.subscription = undefined
     // Revoke locally even when the session has expired or the server is unreachable.
     await Promise.all([
         apiCall('/push-subscriptions', 'DELETE', { endpoint: subscription.endpoint }),
@@ -30,17 +35,19 @@ async function removeSubscription(subscription: PushSubscription) {
 }
 
 export async function disconnectPush() {
+    const owner = session
     const subscription = await currentSubscription()
-    if (subscription) await removeSubscription(subscription)
+    if (subscription && owner === session) await removeSubscription(subscription)
 }
 
-export async function disconnectPushOnLogout(stillCurrent: () => boolean) {
+export async function disconnectPushOnLogout() {
+    const known = session?.subscription
+    session = undefined
     // Limit how long logout waits, but let a slow lookup finish revoking this browser.
     if (!supportsPush()) return
-    const known = verifiedSubscription
     const revokeCurrent = currentSubscription().then((current) => {
         // Another tab may have replaced the subscription since the last check.
-        if (current && current.endpoint !== known?.endpoint && stillCurrent()) return removeSubscription(current)
+        if (current && current.endpoint !== known?.endpoint && !session) return removeSubscription(current)
     })
     await Promise.race([
         Promise.allSettled([known && removeSubscription(known), revokeCurrent]),
@@ -50,12 +57,14 @@ export async function disconnectPushOnLogout(stillCurrent: () => boolean) {
 
 // Never carry a previous account's opt-in into a new session.
 export async function checkPush(publicKey?: string) {
+    const owner = session
+    if (!owner) return null
     const subscription = await currentSubscription()
-    verifiedSubscription = null
-    if (!subscription) return null
+    if (owner !== session || !subscription) return null
     const { body } = await apiCall<{ enabled: boolean }>('/push-subscriptions/status', 'POST', {
         endpoint: subscription.endpoint,
     })
+    if (owner !== session) return null
     if (!body.enabled) {
         await subscription.unsubscribe()
         return null
@@ -66,7 +75,7 @@ export async function checkPush(publicKey?: string) {
         await removeSubscription(subscription)
         return null
     }
-    verifiedSubscription = subscription
+    owner.subscription = subscription
     return subscription
 }
 
@@ -75,19 +84,29 @@ function decodeKey(publicKey: string) {
 }
 
 export async function enablePush(registration: ServiceWorkerRegistration, publicKey: string) {
+    const owner = session
+    if (!owner) return null
     // subscribe() can prompt for permission and must run directly from the click.
     const subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: decodeKey(publicKey),
     })
+    if (owner !== session) {
+        await subscription.unsubscribe()
+        return null
+    }
     try {
-        await apiCall('/push-subscriptions', 'PUT', subscription.toJSON())
-        verifiedSubscription = subscription
-        return subscription
+        await apiCall('/push-subscriptions', 'PUT', { ...subscription.toJSON(), expected_user_id: owner.userID })
     } catch (error) {
         await subscription.unsubscribe()
         throw error
     }
+    if (owner !== session) {
+        await removeSubscription(subscription)
+        return null
+    }
+    owner.subscription = subscription
+    return subscription
 }
 
 export function testPush(subscription: PushSubscription) {

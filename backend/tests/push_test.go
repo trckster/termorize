@@ -46,6 +46,8 @@ func TestPushSubscriptionOwnership(t *testing.T) {
 	owner, other := testkit.CreateUser(t), testkit.CreateUser(t)
 	device := subscription(t, "https://web.push.apple.com/device")
 	testkit.RequireStatus(t, testkit.Request(t, http.MethodPut, pushRoute, device), http.StatusUnauthorized)
+	stale := map[string]any{"endpoint": device.Endpoint, "keys": device.Keys, "expected_user_id": other.ID}
+	testkit.RequireStatus(t, testkit.AuthedRequest(t, owner, http.MethodPut, pushRoute, stale), http.StatusConflict)
 	for range 2 {
 		testkit.RequireStatus(t, testkit.AuthedRequest(t, owner, http.MethodPut, pushRoute, device), http.StatusNoContent)
 	}

@@ -20,6 +20,7 @@ async function setup(page: Page, signedIn = false, telegram = false) {
         if (!signedIn) return route.fulfill({ status: 401, json: {} })
         return route.fulfill({
             json: {
+                id: 42,
                 name: 'Alex',
                 is_admin: true,
                 settings: {
@@ -596,4 +597,51 @@ test('sign-out allows a late subscription lookup to finish revoking the browser'
     await signedOut
     await page.evaluate(() => window.dispatchEvent(new Event('finish-lookup')))
     await expect(page.locator('body')).toHaveAttribute('data-revoked', 'yes')
+})
+
+test('sign-out cancels an opt-in while the browser is still asking for permission', async ({ page }) => {
+    await setup(page, true)
+    await page.route('**/api/settings', (route) =>
+        route.fulfill({ json: { languages: ['en', 'it'], push_public_key: 'AQID' } })
+    )
+    const registrations: string[] = []
+    await page.route('**/api/push-subscriptions', (route) => {
+        if (route.request().method() === 'PUT') registrations.push(route.request().url())
+        return route.fulfill({ status: 204 })
+    })
+    await page.route('**/api/logout', () => {})
+    await page.addInitScript(() => {
+        Object.defineProperty(Notification, 'permission', { value: 'default' })
+        const registration = {
+            pushManager: {
+                getSubscription: async () => null,
+                subscribe: async () => {
+                    await new Promise((resolve) => window.addEventListener('grant-push', resolve, { once: true }))
+                    return {
+                        endpoint: 'https://web.push.apple.com/pending',
+                        toJSON: () => ({ endpoint: 'https://web.push.apple.com/pending' }),
+                        unsubscribe: async () => {
+                            document.body.dataset.revoked = 'yes'
+                        },
+                    }
+                },
+            },
+        }
+        Object.defineProperty(navigator, 'serviceWorker', {
+            value: {
+                getRegistration: async () => registration,
+                register: async () => registration,
+                ready: Promise.resolve(registration),
+            },
+        })
+    })
+    await page.goto('/settings')
+    await page.getByRole('button', { name: 'Enable notifications' }).click()
+    const logout = page.waitForRequest('**/api/logout', { timeout: 5000 })
+    await page.locator('header [aria-haspopup="menu"]').click()
+    await page.getByRole('menuitem', { name: 'Logout' }).click()
+    await logout
+    await page.evaluate(() => window.dispatchEvent(new Event('grant-push')))
+    await expect(page.locator('body')).toHaveAttribute('data-revoked', 'yes')
+    expect(registrations).toEqual([])
 })

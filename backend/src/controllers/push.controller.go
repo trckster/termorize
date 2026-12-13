@@ -15,13 +15,22 @@ func SubscribePush(c *gin.Context) {
 		c.Status(http.StatusServiceUnavailable)
 		return
 	}
-	var s webpush.Subscription
+	var request struct {
+		webpush.Subscription
+		ExpectedUserID uint `json:"expected_user_id"`
+	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
-	if c.ShouldBindJSON(&s) != nil || !services.ValidSubscription(s) {
+	if c.ShouldBindJSON(&request) != nil || !services.ValidSubscription(request.Subscription) {
 		c.Status(http.StatusBadRequest)
 		return
 	}
-	ok, err := services.SubscribePush(c.MustGet("userID").(uint), s)
+	userID := c.MustGet("userID").(uint)
+	// The session cookie may have changed in another tab during the permission prompt.
+	if request.ExpectedUserID != 0 && request.ExpectedUserID != userID {
+		c.Status(http.StatusConflict)
+		return
+	}
+	ok, err := services.SubscribePush(userID, request.Subscription)
 	if err != nil {
 		ServerError(c, err)
 		return
