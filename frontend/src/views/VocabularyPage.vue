@@ -164,16 +164,19 @@
 
             <div
                 v-else-if="vocabulary.length > 0"
-                class="mb-8 grid grid-cols-1 gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(12rem,18rem)_auto]"
+                ref="vocabularyList"
+                class="mb-6 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(12rem,18rem)_auto]"
             >
                 <div
                     v-for="item in vocabulary"
                     :key="item.id"
-                    class="group grid min-w-0 grid-cols-1 items-center gap-4 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-accent/50 lg:col-span-3 lg:grid-cols-subgrid"
+                    :aria-busy="deletingId === item.id"
+                    :class="{ 'pointer-events-none': deletingId === item.id }"
+                    class="group mb-2 grid min-w-0 grid-cols-1 items-center gap-4 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-accent/50 lg:col-span-3 lg:grid-cols-subgrid"
                 >
                     <div class="contents">
                         <!-- Part 1: Words -->
-                        <div class="min-w-0">
+                        <div class="min-w-0 group-aria-busy:opacity-50">
                             <h3
                                 class="grid min-w-0 grid-cols-1 gap-2 font-semibold text-foreground md:grid-cols-[minmax(0,5fr)_auto_minmax(0,7fr)] md:items-center"
                             >
@@ -250,7 +253,7 @@
                         </div>
 
                         <!-- Part 2: Progress -->
-                        <div class="flex min-w-0 flex-col gap-3">
+                        <div class="flex min-w-0 flex-col gap-3 group-aria-busy:opacity-50">
                             <div v-if="item.progress && item.progress.length > 0">
                                 <div v-for="(prog, idx) in item.progress" :key="idx" class="w-full">
                                     <Progress :model-value="prog.knowledge" class="h-2" />
@@ -272,7 +275,7 @@
                             <Tooltip>
                                 <TooltipTrigger as-child>
                                     <span
-                                        class="text-xs font-medium text-muted-foreground bg-secondary/50 px-2.5 py-1 rounded whitespace-nowrap"
+                                        class="text-xs font-medium text-muted-foreground bg-secondary/50 px-2.5 py-1 rounded whitespace-nowrap group-aria-busy:opacity-50"
                                     >
                                         {{ formatRelativeTime(item.created_at) }}
                                     </span>
@@ -292,13 +295,22 @@
                                             <Button
                                                 variant="ghost"
                                                 size="icon"
-                                                class="text-muted-foreground opacity-100 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 transition-opacity hover:text-destructive hover:bg-destructive/10"
+                                                class="hover:text-destructive hover:bg-destructive/10"
+                                                :class="
+                                                    deletingId === item.id
+                                                        ? 'disabled:opacity-100 [&_svg]:size-6'
+                                                        : 'text-muted-foreground md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 transition-opacity'
+                                                "
                                                 :aria-label="`Delete ${item.translation.original.word} to ${item.translation.translation.word}`"
                                                 :disabled="deletingId !== null"
                                                 @click.capture.shift.stop="handleDelete(item.id)"
                                                 @click.stop
                                             >
-                                                <Trash2 class="h-4 w-4" />
+                                                <span v-if="deletingId === item.id" role="status">
+                                                    <LoadingShape class="block size-6" />
+                                                    <span class="sr-only">{{ t.deleting }}</span>
+                                                </span>
+                                                <Trash2 v-else class="h-4 w-4" />
                                             </Button>
                                         </DialogTrigger>
                                     </TooltipTrigger>
@@ -330,8 +342,7 @@
                                                 @click="handleDelete(item.id)"
                                                 :disabled="deletingId === item.id"
                                             >
-                                                <LoadingShape v-if="deletingId === item.id" class="mr-2 h-4 w-4" />
-                                                {{ deletingId === item.id ? t.deleting : t.delete }}
+                                                {{ t.delete }}
                                             </Button>
                                         </DialogClose>
                                     </DialogFooter>
@@ -439,6 +450,7 @@ const defaultPaginationData = (): PaginationData => ({
 })
 const paginationData = ref<PaginationData>(defaultPaginationData())
 const vocabularyTotal = computed(() => (showAll.value ? vocabulary.value.length : paginationData.value.total))
+const vocabularyList = ref<HTMLElement | null>(null)
 const deletingId = ref<string | null>(null)
 const isAddDialogOpen = ref(false)
 const isAdding = ref(false)
@@ -645,10 +657,31 @@ const handlePageChange = async (page: number) => {
     await fetchVocabulary(page)
 }
 
+const animateDeletedWord = async () => {
+    const list = vocabularyList.value
+    const row = list?.querySelector<HTMLElement>(':scope > [aria-busy="true"]')
+    if (!row?.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+
+    // Keep the content at its original size while the next row closes the gap.
+    const height = `${row.offsetHeight}px`
+    const marginBottom = getComputedStyle(row).marginBottom
+    const animation = row.animate(
+        [
+            { height, opacity: 1, marginBottom },
+            { height, opacity: 0, marginBottom, offset: 0.4, easing: 'ease-out' },
+            { height, opacity: 0, marginBottom: `-${height}` },
+        ],
+        { duration: 320 }
+    )
+    await animation.finished.catch(() => {})
+}
+
 const handleDelete = async (id: string) => {
     deletingId.value = id
     try {
         await vocabularyApi.deleteVocabulary(id)
+        await animateDeletedWord()
+        vocabulary.value = vocabulary.value.filter((item) => item.id !== id)
         await fetchVocabulary(currentPage.value)
     } catch (error) {
         console.error('Failed to delete vocabulary item:', error)
