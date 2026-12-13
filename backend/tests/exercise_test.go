@@ -2137,3 +2137,46 @@ func TestExercisePreferencesRejectInvalidLists(t *testing.T) {
 		}
 	}
 }
+
+func TestExerciseStreak(t *testing.T) {
+	testkit.Truncate(t)
+	user := testkit.CreateUser(t, testkit.WithSettings(models.UserSettings{TimeZone: "Europe/Rome"}))
+	other := testkit.CreateUser(t)
+	location, err := time.LoadLocation("Europe/Rome")
+	require.NoError(t, err)
+	now := time.Now().In(location)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 15, 0, 0, location)
+	add := func(userID uint, daysAgo int, status enums.ExerciseStatus) models.Exercise {
+		t.Helper()
+		at := today.AddDate(0, 0, -daysAgo).UTC()
+		exercise := models.Exercise{UserID: userID, Type: enums.ExerciseTypeBasicDirect, Status: status, FinishedAt: &at}
+		require.NoError(t, db.DB.Create(&exercise).Error)
+		return exercise
+	}
+	check := func(current, best int) {
+		t.Helper()
+		rec := testkit.AuthedRequest(t, user, http.MethodGet, "/api/exercises/statistics", nil)
+		testkit.RequireStatus(t, rec, http.StatusOK)
+		var body services.ExerciseStatistics
+		testkit.DecodeJSON(t, rec, &body)
+		require.Equal(t, services.ExerciseStreak{Current: current, Best: best}, body.Streak)
+	}
+	check(0, 0)
+	for i := 3; i <= 12; i++ {
+		add(user.ID, i, enums.ExerciseStatusCompleted)
+	}
+	add(other.ID, 2, enums.ExerciseStatusCompleted)
+	deleted := add(user.ID, 2, enums.ExerciseStatusCompleted)
+	require.NoError(t, db.DB.Delete(&deleted).Error)
+	add(user.ID, 2, enums.ExerciseStatusIgnored)
+	add(user.ID, 1, enums.ExerciseStatusFailed)
+	check(0, 10)
+	add(user.ID, 1, enums.ExerciseStatusCompleted)
+	add(user.ID, 0, enums.ExerciseStatusFailed)
+	check(1, 10)
+	add(user.ID, 0, enums.ExerciseStatusCompleted)
+	add(user.ID, 0, enums.ExerciseStatusCompleted)
+	check(2, 10)
+	add(user.ID, 2, enums.ExerciseStatusCompleted)
+	check(13, 13)
+}

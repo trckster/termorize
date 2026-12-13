@@ -48,6 +48,12 @@ func GetExerciseWordsByTelegram(exerciseID uuid.UUID, telegramID int64) (*Exerci
 	return &words, nil
 }
 
+// Keep calendar labels in UTC for date arithmetic only. A local midnight
+// can be skipped entirely (for example, in America/Santiago).
+func calendarDate(now time.Time) time.Time {
+	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+}
+
 func GetExerciseStatistics(userID uint) (*ExerciseStatistics, error) {
 	var statistics ExerciseStatistics
 
@@ -96,54 +102,71 @@ func GetExerciseStatistics(userID uint) (*ExerciseStatistics, error) {
 		}
 	}
 
-	now := time.Now().In(location)
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, location)
+	today := calendarDate(time.Now().In(location))
 	weekStart := today.AddDate(0, 0, -7)
-	activityStart := time.Date(today.Year(), today.Month()-5, 1, 0, 0, 0, 0, location)
-	rangeEnd := today.AddDate(0, 0, 1)
+	activityStart := time.Date(today.Year(), today.Month()-5, 1, 0, 0, 0, 0, time.UTC)
 
-	type exerciseActivityRow struct {
-		Status     enums.ExerciseStatus
-		FinishedAt time.Time
+	// finished_at stores UTC without a timezone. Group by local calendar day
+	// before counting so daylight saving changes never split a streak.
+	zone := location.String()
+	if location == time.Local {
+		zone = "UTC"
 	}
-	var exerciseRows []exerciseActivityRow
-	if err := db.DB.Model(&models.Exercise{}).
-		Select("status, finished_at").
-		Where("user_id = ?", userID).
-		Where("status IN ?", []enums.ExerciseStatus{enums.ExerciseStatusCompleted, enums.ExerciseStatusFailed}).
-		Where("finished_at >= ? AND finished_at < ?", weekStart.UTC(), rangeEnd.UTC()).
-		Find(&exerciseRows).Error; err != nil {
+	var days []struct {
+		DaysAgo   int
+		Completed int64
+		Failed    int64
+	}
+	if err := db.DB.Raw(`
+		SELECT ?::date - ((finished_at AT TIME ZONE 'UTC') AT TIME ZONE ?)::date AS days_ago,
+			COUNT(*) FILTER (WHERE status = ?) AS completed,
+			COUNT(*) FILTER (WHERE status = ?) AS failed
+		FROM exercises
+		WHERE user_id = ? AND deleted_at IS NULL AND finished_at IS NOT NULL
+			AND status IN (?, ?)
+		GROUP BY 1 ORDER BY 1
+	`, today.Format(time.DateOnly), zone, enums.ExerciseStatusCompleted, enums.ExerciseStatusFailed,
+		userID, enums.ExerciseStatusCompleted, enums.ExerciseStatusFailed).Scan(&days).Error; err != nil {
 		return nil, err
 	}
 
-	exerciseByDate := make(map[string]int, 8)
-	statistics.ExerciseActivity = make([]ExerciseDailyActivity, 0, 8)
 	for day := weekStart; !day.After(today); day = day.AddDate(0, 0, 1) {
-		date := day.Format("2006-01-02")
-		statistics.ExerciseActivity = append(statistics.ExerciseActivity, ExerciseDailyActivity{Date: date})
-		exerciseByDate[date] = len(statistics.ExerciseActivity) - 1
+		statistics.ExerciseActivity = append(statistics.ExerciseActivity, ExerciseDailyActivity{Date: day.Format(time.DateOnly)})
 	}
-	for _, row := range exerciseRows {
-		index, ok := exerciseByDate[row.FinishedAt.In(location).Format("2006-01-02")]
-		if !ok {
+	run, previous, start := 0, -1, 0
+	for _, day := range days {
+		index := len(statistics.ExerciseActivity) - 1 - day.DaysAgo
+		if index >= 0 && index < len(statistics.ExerciseActivity) {
+			statistics.ExerciseActivity[index].Completed = day.Completed
+			statistics.ExerciseActivity[index].Failed = day.Failed
+		}
+		if day.Completed == 0 || day.DaysAgo < 0 {
 			continue
 		}
-		if row.Status == enums.ExerciseStatusCompleted {
-			statistics.ExerciseActivity[index].Completed++
-		} else {
-			statistics.ExerciseActivity[index].Failed++
+		if day.DaysAgo != previous+1 {
+			run = 0
+			start = day.DaysAgo
+		}
+		run++
+		previous = day.DaysAgo
+		statistics.Streak.Best = max(statistics.Streak.Best, run)
+		// A run beginning yesterday is still active until today ends.
+		if start <= 1 {
+			statistics.Streak.Current = run
 		}
 	}
 
 	type vocabularyActivityRow struct {
 		CreatedAt time.Time
 	}
+	// Include a day on either side for UTC offsets. The date map below
+	// selects the exact local range without constructing local midnights.
 	var vocabularyRows []vocabularyActivityRow
 	if err := db.DB.Raw(`
 		SELECT created_at
 		FROM vocabulary
 		WHERE user_id = ? AND created_at >= ? AND created_at < ?
-	`, userID, activityStart.UTC(), rangeEnd.UTC()).Scan(&vocabularyRows).Error; err != nil {
+	`, userID, activityStart.AddDate(0, 0, -1), today.AddDate(0, 0, 2)).Scan(&vocabularyRows).Error; err != nil {
 		return nil, err
 	}
 

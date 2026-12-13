@@ -988,7 +988,7 @@ async function closeQuiz() {
         return
     }
 
-    void router.push({ name: 'translation' })
+    void router.push({ name: route.query.from === 'statistics' ? 'statistics' : 'translation' })
 }
 
 function ignoreCurrentExerciseOnPageExit() {

@@ -553,3 +553,38 @@ test('undoing an ignored language retries an audio-only quiz without the tempora
     await expect.poll(() => calls.questions).toBe(2)
     expect(excluded).toBe(1)
 })
+
+test('starting practice from a streak returns to updated statistics', async ({ page }) => {
+    const calls = await setup(page, audioExercise, 'ru')
+    await page.route('/api/exercises/statistics', (route) => {
+        const solved = calls.answers.length > 0
+        return route.fulfill({
+            json: {
+                streak: { current: solved ? 5 : 4, best: 11 },
+                vocabulary_learning: { not_started: 1, beginning: 0, developing: 0, confident: 0, mastered: 0 },
+                in_progress: 0,
+                done: solved ? 16 : 15,
+                failed: 1,
+                ignored: 0,
+                vocabulary_activity: [],
+                exercise_activity: Array.from({ length: 8 }, (_, i) => ({
+                    date: `2026-03-0${i + 1}`,
+                    completed: Number(i >= 3 && (i < 7 || solved)),
+                    failed: Number(i === 7),
+                })),
+            },
+        })
+    })
+    await page.goto('/statistics')
+    const streak = page.getByRole('region', { name: 'Серия' })
+    await expect(streak).toContainText('4 дня')
+    await expect(streak.getByRole('listitem')).toHaveCount(7)
+    await streak.getByRole('link', { name: 'Начать тест' }).click()
+    await page.getByRole('textbox').fill('una foresta')
+    await page.getByRole('button', { name: 'Ответить' }).click()
+    await expect.poll(() => calls.answers.length).toBe(1)
+    await page.getByRole('button', { name: 'Отмена' }).click()
+    await expect(streak).toContainText('5 дней')
+    await expect(streak).toContainText('Сегодняшний день засчитан')
+    await expect(streak.getByRole('link')).toHaveCount(0)
+})

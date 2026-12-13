@@ -70,6 +70,7 @@ type BotTexts struct {
 	MenuStatisticsMasteredFormat     string
 	MenuStatisticsInProgressFormat   string
 	MenuStatisticsPendingFormat      string
+	MenuStatisticsStreakFormat       string
 	MenuStatisticsSuccessfulFormat   string
 	MenuStatisticsUnsuccessfulFormat string
 	MenuSettingsTitle                string
@@ -201,6 +202,7 @@ var botTextsEn = BotTexts{
 	MenuStatisticsMasteredFormat:     "🏆 Mastered: *%d*",
 	MenuStatisticsInProgressFormat:   "🌱 In Progress: *%d*",
 	MenuStatisticsPendingFormat:      "⏳ Pending: *%d*",
+	MenuStatisticsStreakFormat:       "Daily streak (days): *%d* · Best: *%d*",
 	MenuStatisticsSuccessfulFormat:   "✅ Successful: *%d*",
 	MenuStatisticsUnsuccessfulFormat: "❌ Unsuccessful: *%d*",
 	MenuSettingsTitle:                "⚙️ *Settings*",
@@ -367,6 +369,7 @@ var botTextsRu = BotTexts{
 	MenuStatisticsMasteredFormat:     "🏆 Освоено: *%d*",
 	MenuStatisticsInProgressFormat:   "🌱 В процессе: *%d*",
 	MenuStatisticsPendingFormat:      "⏳ В ожидании: *%d*",
+	MenuStatisticsStreakFormat:       "Серия (дней): *%d* · Рекорд: *%d*",
 	MenuStatisticsSuccessfulFormat:   "✅ Успешно: *%d*",
 	MenuStatisticsUnsuccessfulFormat: "❌ Неуспешно: *%d*",
 	MenuSettingsTitle:                "⚙️ *Настройки*",
