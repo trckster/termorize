@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingShape from '@/components/LoadingShape.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { TriangleAlert, X } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -1337,7 +1338,7 @@ onBeforeUnmount(() => {
                         }}</Button>
                     </div>
                     <div v-else class="flex flex-col items-center gap-3">
-                        <div class="h-8 w-8 rounded-full border-b-2 border-primary motion-safe:animate-spin"></div>
+                        <LoadingShape class="size-8" />
                         <QuizLoadingLabel />
                     </div>
                 </template>
@@ -1772,7 +1773,7 @@ onBeforeUnmount(() => {
 
                 <template v-else-if="state === 'results'">
                     <div v-if="isLoadingResults" class="flex items-center justify-center py-8">
-                        <div class="h-6 w-6 rounded-full border-b-2 border-primary motion-safe:animate-spin"></div>
+                        <LoadingShape class="size-6" />
                     </div>
 
                     <div v-else class="space-y-6">

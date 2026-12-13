@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingShape from '@/components/LoadingShape.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowUpDown, Loader2 } from '@lucide/vue'
 import { settingsApi } from '@/api/settings.ts'
@@ -830,7 +831,7 @@ onBeforeUnmount(() => {
                             :aria-label="t.translationTranslating"
                             class="absolute inset-0 flex items-center justify-center bg-background/50 rounded-lg"
                         >
-                            <div class="motion-safe:animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+                            <LoadingShape class="size-8" />
                         </div>
                     </div>
                     <div class="flex min-h-11 items-center justify-between gap-3">
@@ -893,7 +894,7 @@ onBeforeUnmount(() => {
                             :aria-label="t.translationTranslating"
                             class="absolute inset-0 flex items-center justify-center bg-background/50 rounded-lg"
                         >
-                            <div class="motion-safe:animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+                            <LoadingShape class="size-8" />
                         </div>
                     </div>
                     <div class="flex min-h-11 items-center justify-between gap-3">
