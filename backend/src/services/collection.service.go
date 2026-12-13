@@ -670,7 +670,7 @@ func CreateCollection(userID uint, req CreateCollectionRequest) (*CollectionDeta
 		Title:       title,
 		OwnerID:     &owner,
 		IsAdmin:     req.IsAdmin,
-		IsPublished: true,
+		IsPublished: !req.IsAdmin,
 		InviteToken: token,
 	}
 

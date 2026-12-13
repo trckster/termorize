@@ -373,7 +373,7 @@ const handleCreate = async () => {
     isCreating.value = true
     try {
         const title = `Collection #${Math.floor(Math.random() * 999) + 1}`
-        const collection = await collectionsApi.createCollection(title)
+        const collection = await collectionsApi.createCollection(title, isAdmin.value)
         router.push(`/collections/${collection.id}`)
     } catch {
         addToast({
