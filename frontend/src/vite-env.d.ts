@@ -17,6 +17,7 @@ interface ImportMeta {
 
 interface TelegramWebApp {
     initData?: string
+    openLink?(url: string): void
     onEvent?(event: 'settingsButtonClicked', callback: () => void): void
     offEvent?(event: 'settingsButtonClicked', callback: () => void): void
     SettingsButton?: {

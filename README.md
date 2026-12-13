@@ -11,7 +11,7 @@ A vocabulary trainer for the web and Telegram. Translate, save, practice, and tr
 
 ## Install Termorize
 
-Open [Termorize](https://termorize.daniil.online) in your phone’s browser. Tap **Install Termorize** below the sign-in options or in **Settings** if you’re signed in. Confirm the browser prompt or follow the steps shown for your device. If you're using Telegram, open the website in your browser first.
+Open the [installation page](https://termorize.daniil.online/install) on your phone. In the Telegram Mini App, go to **Settings → Open in browser to install**. Confirm the browser prompt or follow the steps for your device. No sign-in is required for installation.
 
 The home screen icon opens Termorize in its own window. An active session takes you to Translation. Otherwise, sign in with Telegram or try a seven-day guest account. Use a regular browser tab for the Admin page.
 

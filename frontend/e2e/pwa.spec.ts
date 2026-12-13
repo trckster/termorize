@@ -364,3 +364,26 @@ test.describe('pull to refresh', () => {
         await expect(indicator).toHaveCSS('opacity', '0')
     })
 })
+
+test('Mini App opens only the public install URL via Telegram', async ({ page }) => {
+    await setup(page, true, true)
+    await page.goto('/settings?from=private')
+    const link = page.getByRole('link', { name: 'Open in browser to install' })
+    await expect(link).toBeVisible()
+    await page.evaluate(() => {
+        window.Telegram!.WebApp!.openLink = (url) => {
+            document.body.dataset.external = url
+        }
+    })
+    await link.click()
+    await expect(page.locator('body')).toHaveAttribute('data-external', 'http://127.0.0.1:4173/install')
+})
+
+test('public install page shows instructions and handles a late prompt', async ({ page }) => {
+    await setup(page)
+    await page.goto('/install')
+    await expect(page.getByText(/Install and create shortcut/)).toBeVisible()
+    await offerInstall(page, 'accepted')
+    await install(page).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Termorize is installed.' })).toBeVisible()
+})
