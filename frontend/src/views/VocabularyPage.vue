@@ -286,17 +286,24 @@
                             </Tooltip>
                             <VocabularyShare :item="item" />
                             <Dialog>
-                                <DialogTrigger as-child>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        class="text-muted-foreground opacity-100 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 transition-opacity hover:text-destructive hover:bg-destructive/10"
-                                        :aria-label="`Delete ${item.translation.original.word} to ${item.translation.translation.word}`"
-                                        @click.stop
-                                    >
-                                        <Trash2 class="h-4 w-4" />
-                                    </Button>
-                                </DialogTrigger>
+                                <Tooltip>
+                                    <TooltipTrigger as-child>
+                                        <DialogTrigger as-child>
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                class="text-muted-foreground opacity-100 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 transition-opacity hover:text-destructive hover:bg-destructive/10"
+                                                :aria-label="`Delete ${item.translation.original.word} to ${item.translation.translation.word}`"
+                                                :disabled="deletingId !== null"
+                                                @click.capture.shift.stop="handleDelete(item.id)"
+                                                @click.stop
+                                            >
+                                                <Trash2 class="h-4 w-4" />
+                                            </Button>
+                                        </DialogTrigger>
+                                    </TooltipTrigger>
+                                    <TooltipContent>{{ t.vocabularyDeleteHint }}</TooltipContent>
+                                </Tooltip>
                                 <DialogContent class="sm:max-w-md">
                                     <DialogHeader>
                                         <DialogTitle>{{ t.vocabularyDeleteDialogTitle }}</DialogTitle>

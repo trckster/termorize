@@ -141,3 +141,30 @@ test('retry an incomplete load and keep search active in show-all mode', async (
     await expect(showAll).toBeChecked()
     expect(requests.at(-1)).toEqual({ page: 1, pageSize: 1000, search: 'traduzione 100' })
 })
+
+test('only Shift-click skips word deletion confirmation', async ({ page }) => {
+    const requests = await mockVocabulary(page)
+    const deletions: string[] = []
+    await page.route('/api/vocabulary/2', async (route) => {
+        deletions.push(route.request().method())
+        await route.fulfill({ status: 204 })
+    })
+    const button = page.getByRole('button', { name: 'Delete word 2 to traduzione 2', exact: true })
+    await button.hover()
+    await expect(page.getByRole('tooltip')).toHaveText('Shift + click to delete without confirmation')
+    await button.click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(deletions).toEqual([])
+
+    await button.click({ modifiers: ['Shift'] })
+    await expect.poll(() => requests.length).toBe(2)
+    expect(deletions).toEqual(['DELETE'])
+    await expect(dialog).toHaveCount(0)
+
+    await button.click()
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect.poll(() => deletions).toEqual(['DELETE', 'DELETE'])
+})
