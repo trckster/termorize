@@ -7,7 +7,7 @@ import { useI18n } from '@/composables/useI18n'
 import { installMethod, requestInstall } from '@/lib/pwa'
 
 const { t, locale } = useI18n(navigator.language.split('-')[0])
-const props = defineProps<{ showSteps?: boolean; hint?: boolean }>()
+const props = defineProps<{ showSteps?: boolean; hintLabel?: string }>()
 const emit = defineEmits<{ promptFinished: [] }>()
 const telegram = isTelegramWebApp()
 const installUrl = new URL('/install', window.location.origin).href
@@ -22,8 +22,8 @@ function openBrowser(event: MouseEvent) {
     }
 }
 const expanded = ref(!!props.showSteps && !!installMethod.value && installMethod.value !== 'prompt')
-watch(installMethod, (method) => {
-    expanded.value = !!props.hint && !!method && method !== 'prompt'
+watch(installMethod, () => {
+    expanded.value = false
 })
 
 async function install() {
@@ -46,24 +46,26 @@ async function install() {
             :href="installUrl"
             target="_blank"
             rel="noopener noreferrer"
+            :class="{ 'w-[calc(100%-2.75rem)] text-left': hintLabel }"
             class="inline-flex min-h-11 items-center gap-2 text-sm font-semibold hover:underline"
             @click="openBrowser"
         >
             <img src="/icons/termorize-192.png" width="26" height="26" alt="" class="rounded-[7px]" />
-            {{ t.installExternal }}
+            {{ hintLabel || t.installExternal }}
             <ExternalLink class="size-4" aria-hidden="true" />
         </a>
     </div>
     <div v-else-if="installMethod || expanded" :lang="locale">
         <button
-            v-if="installMethod && (!hint || installMethod === 'prompt')"
+            v-if="installMethod"
             type="button"
+            :class="{ 'w-[calc(100%-2.75rem)] text-left': hintLabel }"
             class="inline-flex min-h-11 items-center gap-2.5 rounded-md text-foreground hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             :aria-expanded="installMethod === 'prompt' ? undefined : expanded"
             @click="install"
         >
             <img src="/icons/termorize-192.png" width="26" height="26" alt="" class="rounded-[7px]" />
-            <span class="text-sm font-semibold">{{ t.installApp }}</span>
+            <span class="text-sm font-semibold">{{ hintLabel || t.installApp }}</span>
             <component :is="expanded ? ChevronUp : Download" class="size-4 text-muted-foreground" aria-hidden="true" />
         </button>
         <div v-if="expanded" class="max-w-prose py-1 text-sm leading-6">
@@ -91,7 +93,9 @@ async function install() {
             </template>
             <template v-else>
                 <p role="status" class="text-muted-foreground">{{ t.installFailed }}</p>
-                <Button type="button" variant="link" class="px-0" @click="expanded = false">{{ t.close }}</Button>
+                <Button v-if="!hintLabel" type="button" variant="link" class="px-0" @click="expanded = false">
+                    {{ t.close }}
+                </Button>
             </template>
         </div>
     </div>

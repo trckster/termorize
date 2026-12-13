@@ -17,6 +17,17 @@ const ua = navigator.userAgent
 const android = /Android/i.test(ua) && !/; wv\)/i.test(ua)
 const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 
+function detectInstallOS() {
+    if (ios) return 'iOS'
+    if (/Android/i.test(ua)) return 'Android'
+    if (/Windows/.test(ua)) return 'Windows'
+    if (/Macintosh/.test(ua)) return 'macOS'
+    if (/CrOS/.test(ua)) return 'ChromeOS'
+    if (/Linux/.test(ua)) return 'Linux'
+}
+
+export const installOS = detectInstallOS()
+
 export const installMethod = computed(() => {
     if (embedded || installed.value || inAppWindow.value || !window.isSecureContext) return
     if (prompt.value) return 'prompt'

@@ -210,8 +210,7 @@ const en = {
     appGuestNote: 'Guest accounts expire after 7 days.',
     appGuestLoading: 'Creating a guest account…',
     installApp: 'Install Termorize',
-    installHintTitle: 'Open Termorize like an app',
-    installHintBody: 'Install it on this device to open it directly, without a browser tab.',
+    installHintTitle: 'Install app on {os}',
     installExternal: 'Open in browser to install',
     installUnavailable:
         'If no install button appears, open this link on your phone in Safari or Chrome and use the browser menu to add Termorize to your Home Screen.',
@@ -827,8 +826,7 @@ const ru: typeof en = {
     appGuestNote: 'Гостевой аккаунт действует 7 дней.',
     appGuestLoading: 'Создаём гостевой аккаунт…',
     installApp: 'Установить Termorize',
-    installHintTitle: 'Открывайте Termorize как приложение',
-    installHintBody: 'Установите Termorize на это устройство, чтобы открывать его без вкладки браузера.',
+    installHintTitle: 'Установить приложение на {os}',
     installExternal: 'Открыть в браузере для установки',
     installUnavailable:
         'Если кнопки установки нет, откройте ссылку на телефоне в Safari или Chrome и добавьте Termorize на главный экран через меню браузера.',
