@@ -5,7 +5,7 @@ test.use({
     userAgent: 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/133.0.0.0 Mobile Safari/537.36',
 })
 
-async function setup(page: Page, signedIn = false, telegram = false) {
+async function setup(page: Page, signedIn = false, telegram = false, userId = 42) {
     await page.route('https://telegram.org/**', (route) =>
         route.fulfill({
             contentType: 'application/javascript',
@@ -20,7 +20,7 @@ async function setup(page: Page, signedIn = false, telegram = false) {
         if (!signedIn) return route.fulfill({ status: 401, json: {} })
         return route.fulfill({
             json: {
-                id: 42,
+                id: userId,
                 name: 'Alex',
                 is_admin: true,
                 settings: {
@@ -644,4 +644,58 @@ test('sign-out cancels an opt-in while the browser is still asking for permissio
     await page.evaluate(() => window.dispatchEvent(new Event('grant-push')))
     await expect(page.locator('body')).toHaveAttribute('data-revoked', 'yes')
     expect(registrations).toEqual([])
+})
+
+test('an old tab cannot revoke a subscription enabled by a new account', async ({ page, context }) => {
+    const current = await context.newPage()
+    let signedIn = 42
+    let registered = false
+    for (const [tab, id] of [
+        [page, 42],
+        [current, 43],
+    ] as const) {
+        await setup(tab, true, false, id)
+        await tab.route('**/api/settings', (route) =>
+            route.fulfill({ json: { languages: ['en', 'it'], push_public_key: 'AQID' } })
+        )
+        await tab.route('**/api/push-subscriptions/status', (route) => route.fulfill({ json: { enabled: registered } }))
+        await tab.route('**/api/push-subscriptions', (route) => {
+            if (route.request().postDataJSON().expected_user_id !== signedIn) return route.fulfill({ status: 409 })
+            registered = true
+            return route.fulfill({ status: 204 })
+        })
+        await tab.addInitScript(() => {
+            Object.defineProperty(Notification, 'permission', { value: 'granted' })
+            const subscription = {
+                endpoint: 'https://web.push.apple.com/shared',
+                options: {},
+                toJSON: () => ({ endpoint: subscription.endpoint }),
+                unsubscribe: async () => localStorage.removeItem('test-subscription'),
+            }
+            const registration = {
+                pushManager: {
+                    getSubscription: async () => (localStorage.getItem('test-subscription') ? subscription : null),
+                    subscribe: async () => {
+                        localStorage.setItem('test-subscription', 'active')
+                        return subscription
+                    },
+                },
+            }
+            Object.defineProperty(navigator, 'serviceWorker', {
+                value: {
+                    getRegistration: async () => registration,
+                    register: async () => registration,
+                    ready: Promise.resolve(registration),
+                },
+            })
+        })
+        signedIn = id
+        await tab.goto('/settings')
+        await expect(tab.getByRole('button', { name: 'Enable notifications' })).toBeEnabled()
+    }
+    await current.getByRole('button', { name: 'Enable notifications' }).click()
+    await expect(current.getByRole('button', { name: 'Send test notification' })).toBeVisible()
+    await page.getByRole('button', { name: 'Enable notifications' }).click()
+    await expect(page.getByText('Couldn’t update notifications. Please try again.')).toBeVisible()
+    expect(await current.evaluate(() => localStorage.getItem('test-subscription'))).toBe('active')
 })

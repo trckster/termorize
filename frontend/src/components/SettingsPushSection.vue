@@ -33,8 +33,8 @@ async function run(action: 'check' | 'enable' | 'disable' | 'test') {
             worker.value = registration
         } else if (action === 'enable' && worker.value) {
             subscription.value = await enablePush(worker.value, props.publicKey)
-        } else if (action === 'disable') {
-            await disconnectPush()
+        } else if (action === 'disable' && subscription.value) {
+            await disconnectPush(subscription.value)
             subscription.value = null
         } else if (subscription.value) {
             await testPush(subscription.value)

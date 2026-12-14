@@ -34,10 +34,10 @@ async function removeSubscription(subscription: PushSubscription) {
     ])
 }
 
-export async function disconnectPush() {
+export async function disconnectPush(subscription: PushSubscription) {
     const owner = session
-    const subscription = await currentSubscription()
-    if (subscription && owner === session) await removeSubscription(subscription)
+    const current = await currentSubscription()
+    if (owner && owner === session && current?.endpoint === subscription.endpoint) await removeSubscription(subscription)
 }
 
 export async function disconnectPushOnLogout() {
@@ -55,17 +55,22 @@ export async function disconnectPushOnLogout() {
     ])
 }
 
+async function isRegistered(subscription: PushSubscription) {
+    const { body } = await apiCall<{ enabled: boolean }>('/push-subscriptions/status', 'POST', {
+        endpoint: subscription.endpoint,
+    })
+    return body.enabled
+}
+
 // Never carry a previous account's opt-in into a new session.
 export async function checkPush(publicKey?: string) {
     const owner = session
     if (!owner) return null
     const subscription = await currentSubscription()
     if (owner !== session || !subscription) return null
-    const { body } = await apiCall<{ enabled: boolean }>('/push-subscriptions/status', 'POST', {
-        endpoint: subscription.endpoint,
-    })
+    const enabled = await isRegistered(subscription)
     if (owner !== session) return null
-    if (!body.enabled) {
+    if (!enabled) {
         await subscription.unsubscribe()
         return null
     }
@@ -98,7 +103,9 @@ export async function enablePush(registration: ServiceWorkerRegistration, public
     try {
         await apiCall('/push-subscriptions', 'PUT', { ...subscription.toJSON(), expected_user_id: owner.userID })
     } catch (error) {
-        await subscription.unsubscribe()
+        // subscribe() can return another tab's active subscription. Only undo a confirmed orphan.
+        const enabled = await isRegistered(subscription).catch(() => undefined)
+        if (enabled === false) await subscription.unsubscribe()
         throw error
     }
     if (owner !== session) {
