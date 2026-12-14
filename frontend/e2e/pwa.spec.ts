@@ -689,7 +689,9 @@ test('an old tab cannot revoke a subscription enabled by a new account', async (
         await tab.route('**/api/settings', (route) =>
             route.fulfill({ json: { languages: ['en', 'it'], push_public_key: 'AQID' } })
         )
-        await tab.route('**/api/push-subscriptions', (route) => {
+        await tab.route('**/api/push-subscriptions', async (route) => {
+            // The account mismatch can arrive after the fallback for known subscriptions.
+            if (route.request().method() === 'DELETE') await new Promise((resolve) => setTimeout(resolve, 1200))
             if (route.request().postDataJSON().expected_user_id !== signedIn) return route.fulfill({ status: 412 })
             registered = true
             return route.fulfill({ status: 204 })

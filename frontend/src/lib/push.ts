@@ -25,11 +25,15 @@ async function currentSubscription() {
     return registration?.pushManager.getSubscription() ?? null
 }
 
-async function removeSubscription(subscription: PushSubscription, userID: number, signingOut = false) {
-    const deletion = apiCall('/push-subscriptions', 'DELETE', {
+function deleteRegistration(subscription: PushSubscription, userID: number) {
+    return apiCall('/push-subscriptions', 'DELETE', {
         endpoint: subscription.endpoint,
         expected_user_id: userID,
     })
+}
+
+async function removeSubscription(subscription: PushSubscription, userID: number, signingOut = false) {
+    const deletion = deleteRegistration(subscription, userID)
     if (signingOut) {
         // A stalled server must not prevent local revocation after sign-out.
         try {
@@ -59,15 +63,24 @@ export async function disconnectPushOnLogout() {
     // Limit how long logout waits, but let a slow lookup finish revoking this browser.
     if (!owner || !supportsPush()) return
     const known = owner.subscription
-    const revokeCurrent = currentSubscription().then((current) => {
-        if (current && current.endpoint !== known?.endpoint && !session) {
-            return removeSubscription(current, owner.userID, true)
-        }
+    const lookup = currentSubscription().then((current) =>
+        current && current.endpoint !== known?.endpoint ? current : null
+    )
+    const cleanup = lookup.then((current) => {
+        if (current && !session) return deleteRegistration(current, owner.userID)
     })
     await Promise.race([
-        Promise.allSettled([known && removeSubscription(known, owner.userID, true), revokeCurrent]),
+        Promise.allSettled([known && removeSubscription(known, owner.userID, true), cleanup]),
         new Promise<void>((resolve) => window.setTimeout(resolve, 1500)),
     ])
+    // Only successful logout confirms that an unfamiliar endpoint isn't in another account's session.
+    return () => {
+        void lookup
+            .then((current) => {
+                if (current && !session) return current.unsubscribe()
+            })
+            .catch(() => {})
+    }
 }
 
 // Never carry a previous account's opt-in into a new session.
