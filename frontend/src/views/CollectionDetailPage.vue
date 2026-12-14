@@ -357,7 +357,24 @@
                     </DialogContent>
                 </Dialog>
 
-                <h2 class="mb-3 text-lg font-semibold text-foreground">{{ t.collectionTranslationsTitle }}</h2>
+                <div class="mb-3 flex items-center justify-between">
+                    <h2 class="text-lg font-semibold text-foreground">{{ t.collectionTranslationsTitle }}</h2>
+                    <div
+                        v-if="isSelecting && orderedTranslations.length"
+                        class="border-r border-transparent pr-3 sm:pr-4"
+                        :class="{ 'mr-12': canManage }"
+                    >
+                        <input
+                            type="checkbox"
+                            :class="selectionCheckboxClass"
+                            :checked="selectedCount > 0"
+                            :indeterminate="selectedCount > 0 && !allSelected"
+                            :disabled="isAddingToVocabulary"
+                            :aria-label="t.collectionSelectAllLabel"
+                            @change="setAllSelected(selectedCount === 0)"
+                        />
+                    </div>
+                </div>
 
                 <div v-if="collection.translations.length > 0">
                     <VueDraggable
@@ -441,7 +458,7 @@
                                 <input
                                     v-if="isSelecting"
                                     type="checkbox"
-                                    class="m-3 h-5 w-5 shrink-0 cursor-pointer rounded border-border text-primary accent-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    :class="selectionCheckboxClass"
                                     :checked="selectedIds.has(item.id)"
                                     :disabled="isAddingToVocabulary"
                                     :aria-label="t.collectionSelectTranslationLabel"
@@ -552,6 +569,8 @@ const isPublishing = ref(false)
 const removingId = ref<string | null>(null)
 const orderedTranslations = ref<CollectionTranslation[]>([])
 const isSelecting = ref(false)
+const selectionCheckboxClass =
+    'm-3 h-5 w-5 shrink-0 cursor-pointer rounded border-border text-primary accent-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary'
 const selectedIds = ref<Set<string>>(new Set())
 const justCopied = ref(false)
 let copyTimeoutId: ReturnType<typeof setTimeout> | null = null
@@ -632,14 +651,18 @@ const addToVocabularyLabel = computed(() => {
     return t.value.collectionAddToVocabulary
 })
 
+const setAllSelected = (selected: boolean) => {
+    selectedIds.value = new Set(selected ? orderedTranslations.value.map((item) => item.id) : [])
+}
+
 const startSelecting = () => {
-    selectedIds.value = new Set(orderedTranslations.value.map((item) => item.id))
+    setAllSelected(true)
     isSelecting.value = true
 }
 
 const cancelSelecting = () => {
     isSelecting.value = false
-    selectedIds.value = new Set()
+    setAllSelected(false)
 }
 
 const toggleSelection = (id: string) => {
@@ -701,6 +724,11 @@ watch(
     () => collection.value?.translations,
     (translations) => {
         orderedTranslations.value = translations ? [...translations] : []
+        if (isSelecting.value) {
+            selectedIds.value = new Set(
+                orderedTranslations.value.map((item) => item.id).filter((id) => selectedIds.value.has(id))
+            )
+        }
     },
     { immediate: true }
 )
