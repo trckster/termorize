@@ -711,6 +711,16 @@ test('an old tab cannot revoke a subscription enabled by a new account', async (
     await expect(page.getByRole('button', { name: 'Reload page' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Turn off', exact: true })).toHaveCount(0)
     expect(await current.evaluate(() => localStorage.getItem('test-subscription'))).toBe('active')
+
+    await page.route('**/api/logout', (route) => {
+        expect(route.request().postDataJSON().expected_user_id).toBe(42)
+        return route.fulfill({ status: 412 })
+    })
+    await page.locator('header [aria-haspopup="menu"]').click()
+    const reload = page.waitForEvent('load', { timeout: 5000 })
+    await page.getByRole('menuitem', { name: 'Logout' }).click()
+    await reload
+    expect(await current.evaluate(() => localStorage.getItem('test-subscription'))).toBe('active')
 })
 
 test('checking Settings in a second tab preserves a pending opt-in', async ({ page, context }) => {

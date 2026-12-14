@@ -24,11 +24,17 @@ export const useAuthStore = defineStore('auth', () => {
     }
 
     const logout = async () => {
+        const signingOut = user.value?.id
         await disconnectPushOnLogout().catch(() => {})
         try {
-            await authApi.logout()
+            await authApi.logout(signingOut)
             user.value = null
+            return true
         } catch (error) {
+            if ((error as { status?: number }).status === 412) {
+                window.location.reload()
+                return false
+            }
             setPushAccount(user.value?.id)
             throw error
         }

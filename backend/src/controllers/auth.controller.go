@@ -147,6 +147,22 @@ func Me(c *gin.Context) {
 }
 
 func Logout(c *gin.Context) {
+	var request struct {
+		ExpectedUserID uint `json:"expected_user_id"`
+	}
+	if c.Request.ContentLength != 0 {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
+		if c.ShouldBindJSON(&request) != nil {
+			c.Status(http.StatusBadRequest)
+			return
+		}
+	}
+	if token, err := auth.GetAuthCookie(c); err == nil && request.ExpectedUserID != 0 {
+		if id, err := auth.DecodeJWT(token); err == nil && id != request.ExpectedUserID {
+			c.Status(http.StatusPreconditionFailed)
+			return
+		}
+	}
 	auth.DeleteAuthCookie(c)
 }
 

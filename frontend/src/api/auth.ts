@@ -1,5 +1,5 @@
 import type { ExerciseType } from '@/lib/exerciseTypes'
-import apiCall, { setApiAccessToken, unwrapBody } from '@/api/index.ts'
+import apiCall, { hasApiAccessToken, setApiAccessToken, unwrapBody } from '@/api/index.ts'
 
 export interface TelegramLoginStartResponse {
     auth_url: string
@@ -86,8 +86,8 @@ export const authApi = {
         return apiCall<User>('/me').then(unwrapBody)
     },
 
-    async logout(): Promise<void> {
-        await apiCall<void>('/logout', 'POST')
+    async logout(expectedUserId?: number): Promise<void> {
+        if (!hasApiAccessToken()) await apiCall<void>('/logout', 'POST', { expected_user_id: expectedUserId })
         setApiAccessToken()
     },
 }

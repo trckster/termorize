@@ -250,7 +250,6 @@ const goToAdmin = () => {
 
 const handleLogout = async () => {
     closeProfileMenu()
-    await authStore.logout()
-    router.push('/')
+    if (await authStore.logout()) router.push('/')
 }
 </script>
