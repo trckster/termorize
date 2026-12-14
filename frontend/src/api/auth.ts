@@ -86,8 +86,9 @@ export const authApi = {
         return apiCall<User>('/me').then(unwrapBody)
     },
 
-    async logout(expectedUserId?: number): Promise<void> {
-        if (!hasApiAccessToken()) await apiCall<void>('/logout', 'POST', { expected_user_id: expectedUserId })
+    async logout(expectedUserId?: number, pushEndpoint?: string): Promise<void> {
+        if (!hasApiAccessToken())
+            await apiCall<void>('/logout', 'POST', { expected_user_id: expectedUserId, push_endpoint: pushEndpoint })
         setApiAccessToken()
     },
 }

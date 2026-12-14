@@ -87,8 +87,8 @@ func PushEnabled(userID uint, endpoint string) (bool, error) {
 	return enabled, err
 }
 
-func UnsubscribePush(userID uint, endpoint string) error {
-	return db.DB.Exec("DELETE FROM push_subscriptions WHERE user_id=? AND endpoint=?", userID, endpoint).Error
+func UnsubscribePush(ctx context.Context, userID uint, endpoint string) error {
+	return db.DB.WithContext(ctx).Exec("DELETE FROM push_subscriptions WHERE user_id=? AND endpoint=?", userID, endpoint).Error
 }
 
 var pushClient = &http.Client{

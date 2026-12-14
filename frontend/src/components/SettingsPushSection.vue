@@ -37,8 +37,8 @@ async function run(action: 'check' | 'enable' | 'disable' | 'test') {
         } else if (action === 'enable' && worker.value) {
             subscription.value = await enablePush(worker.value, props.publicKey)
         } else if (action === 'disable' && subscription.value) {
-            await disconnectPush(subscription.value)
-            subscription.value = null
+            subscription.value = await disconnectPush(subscription.value)
+            if (subscription.value) message.value = t.value.pushError
         } else if (subscription.value) {
             await testPush(subscription.value)
             message.value = t.value.pushSent
@@ -48,9 +48,6 @@ async function run(action: 'check' | 'enable' | 'disable' | 'test') {
         if (status === 412) {
             accountChanged.value = true
             return
-        }
-        if (action === 'disable') {
-            subscription.value = await checkPush().catch(() => null)
         }
         if (error instanceof DOMException && error.name === 'NotAllowedError') {
             message.value = t.value.pushNotAllowed

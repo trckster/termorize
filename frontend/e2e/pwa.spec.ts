@@ -464,7 +464,6 @@ test('push is opt-in per browser, can be tested, and disconnects on sign out', a
     await setup(page, true)
     const endpoint = 'https://web.push.apple.com/device'
     const requests: string[] = []
-    let stallDelete = false
     await page.route('**/api/settings', (route) =>
         route.fulfill({ json: { languages: ['en', 'it'], push_public_key: 'AQID' } })
     )
@@ -472,7 +471,6 @@ test('push is opt-in per browser, can be tested, and disconnects on sign out', a
         const request = route.request()
         expect(request.postDataJSON().endpoint).toBe(endpoint)
         requests.push(request.method() + ' ' + new URL(request.url()).pathname)
-        if (stallDelete && request.method() === 'DELETE') return
         return route.fulfill({ status: 204 })
     })
     await page.addInitScript((endpoint) => {
@@ -519,12 +517,11 @@ test('push is opt-in per browser, can be tested, and disconnects on sign out', a
     await page.evaluate(() => {
         navigator.serviceWorker.getRegistration = () => new Promise(() => {})
     })
-    stallDelete = true
     const signedOut = page.waitForRequest('**/api/logout', { timeout: 5000 })
     await page.locator('header [aria-haspopup="menu"]').click()
     await page.getByRole('menuitem', { name: 'Logout' }).click()
     await expect(page.locator('body')).toHaveAttribute('data-revoked', 'yes')
-    await signedOut
+    expect((await signedOut).postDataJSON().push_endpoint).toBe(endpoint)
     await expect
         .poll(() => requests)
         .toEqual([
@@ -532,7 +529,6 @@ test('push is opt-in per browser, can be tested, and disconnects on sign out', a
             'POST /api/push-subscriptions/test',
             'DELETE /api/push-subscriptions',
             'PUT /api/push-subscriptions',
-            'DELETE /api/push-subscriptions',
         ])
 })
 
@@ -702,9 +698,7 @@ test('an old tab cannot revoke a subscription enabled by a new account', async (
         await tab.route('**/api/settings', (route) =>
             route.fulfill({ json: { languages: ['en', 'it'], push_public_key: 'AQID' } })
         )
-        await tab.route('**/api/push-subscriptions', async (route) => {
-            // The account mismatch can arrive after the fallback for known subscriptions.
-            if (route.request().method() === 'DELETE') await new Promise((resolve) => setTimeout(resolve, 1200))
+        await tab.route('**/api/push-subscriptions', (route) => {
             if (route.request().postDataJSON().expected_user_id !== signedIn) return route.fulfill({ status: 412 })
             registered = true
             return route.fulfill({ status: 204 })
@@ -728,7 +722,10 @@ test('an old tab cannot revoke a subscription enabled by a new account', async (
     expect(await current.evaluate(() => localStorage.getItem('test-subscription'))).toBe('active')
 
     await page.route('**/api/logout', (route) => {
-        expect(route.request().postDataJSON().expected_user_id).toBe(42)
+        expect(route.request().postDataJSON()).toEqual({
+            expected_user_id: 42,
+            push_endpoint: 'https://web.push.apple.com/shared',
+        })
         return route.fulfill({ status: 412 })
     })
     await page.locator('header [aria-haspopup="menu"]').click()
@@ -764,4 +761,61 @@ test('checking Settings in a second tab preserves a pending opt-in', async ({ pa
     pending.resolve()
     await expect(page.getByRole('button', { name: 'Send test notification' })).toBeVisible()
     expect(await page.evaluate(() => localStorage.getItem('test-subscription'))).toBe('active')
+})
+
+test('turning off a replaced subscription keeps a retry action on network failure', async ({ page }) => {
+    await setup(page, true)
+    await mockSharedPush(page)
+    await page.route('**/api/settings', (route) =>
+        route.fulfill({ json: { languages: ['en', 'it'], push_public_key: 'AQID' } })
+    )
+    let failed = false
+    await page.route('**/api/push-subscriptions/status', (route) =>
+        failed ? route.abort() : route.fulfill({ json: { enabled: true, revoke: false } })
+    )
+    await page.route('**/api/push-subscriptions', (route) => {
+        if (route.request().method() === 'DELETE') {
+            expect(route.request().postDataJSON().endpoint).toBe('https://web.push.apple.com/replacement')
+            failed = true
+            return route.fulfill({ status: 503 })
+        }
+        return route.fulfill({ status: 204 })
+    })
+    await page.goto('/settings')
+    await page.getByRole('button', { name: 'Enable notifications' }).click()
+    const off = page.getByRole('button', { name: 'Turn off', exact: true })
+    await expect(off).toBeVisible()
+    await page.evaluate(async () => {
+        const original = await navigator.serviceWorker.getRegistration()
+        const sub = (await original!.pushManager.getSubscription())!
+        const endpoint = 'https://web.push.apple.com/replacement'
+        const replacement = { ...sub, endpoint, toJSON: () => ({ endpoint }) }
+        Object.assign(original!.pushManager, { getSubscription: async () => replacement })
+    })
+    await off.click()
+    await expect(off).toBeEnabled()
+    expect(failed).toBe(false)
+    await off.click()
+    await expect(page.getByText('Couldn’t update notifications. Please try again.')).toBeVisible()
+    await expect(off).toBeEnabled()
+    expect(failed).toBe(true)
+})
+
+test('logout sends a newly discovered subscription with the account even when standalone DELETE is unavailable', async ({
+    page,
+}) => {
+    await setup(page, true)
+    await mockSharedPush(page)
+    await page.route('**/api/push-subscriptions', (route) => route.fulfill({ status: 503 }))
+    await page.goto('/settings')
+    await expect(page.locator('header [aria-haspopup="menu"]')).toBeVisible()
+    await page.evaluate(() => localStorage.setItem('test-subscription', 'active'))
+    const signedOut = page.waitForRequest('**/api/logout', { timeout: 5000 })
+    await page.locator('header [aria-haspopup="menu"]').click()
+    await page.getByRole('menuitem', { name: 'Logout' }).click()
+    expect((await signedOut).postDataJSON()).toEqual({
+        expected_user_id: 42,
+        push_endpoint: 'https://web.push.apple.com/shared',
+    })
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('test-subscription'))).toBeNull()
 })

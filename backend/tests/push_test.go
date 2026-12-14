@@ -160,3 +160,25 @@ func TestExpiredGuestPushCleanup(t *testing.T) {
 		require.Equal(t, user.ID == permanent.ID, enabled)
 	}
 }
+
+func TestPushLogoutRemovesOnlyThisBrowserAfterAccountCheck(t *testing.T) {
+	testkit.Truncate(t)
+	configurePush(t)
+	owner, other := testkit.CreateUser(t), testkit.CreateUser(t)
+	phone := subscription(t, "https://web.push.apple.com/phone")
+	desktop := subscription(t, "https://fcm.googleapis.com/wp/desktop")
+	for _, device := range []webpush.Subscription{phone, desktop} {
+		testkit.RequireStatus(t, testkit.AuthedRequest(t, owner, http.MethodPut, pushRoute, device), http.StatusNoContent)
+	}
+	body := map[string]any{"expected_user_id": owner.ID, "push_endpoint": phone.Endpoint}
+	testkit.RequireStatus(t, testkit.AuthedRequest(t, other, http.MethodPost, "/api/logout", body), http.StatusPreconditionFailed)
+	enabled, err := services.PushEnabled(owner.ID, phone.Endpoint)
+	require.NoError(t, err)
+	require.True(t, enabled)
+	testkit.RequireStatus(t, testkit.AuthedRequest(t, owner, http.MethodPost, "/api/logout", body), http.StatusOK)
+	for _, device := range []webpush.Subscription{phone, desktop} {
+		enabled, err := services.PushEnabled(owner.ID, device.Endpoint)
+		require.NoError(t, err)
+		require.Equal(t, device.Endpoint == desktop.Endpoint, enabled)
+	}
+}

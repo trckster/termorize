@@ -74,7 +74,7 @@ func UnsubscribePush(c *gin.Context) {
 	if request == nil {
 		return
 	}
-	if err := services.UnsubscribePush(c.MustGet("userID").(uint), request.Endpoint); err != nil {
+	if err := services.UnsubscribePush(c.Request.Context(), c.MustGet("userID").(uint), request.Endpoint); err != nil {
 		ServerError(c, err)
 		return
 	}
