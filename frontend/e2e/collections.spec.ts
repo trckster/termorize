@@ -83,3 +83,65 @@ for (const isAdmin of [true, false]) {
         await expect(button('Share')).toBeDisabled()
     })
 }
+
+for (const isOwner of [true, false]) {
+    test(`Select all translations as ${isOwner ? 'owner' : 'reader'}`, async ({ page }) => {
+        const translations = Array.from({ length: 100 }, (_, i) => ({
+            id: String(i),
+            original: { id: 'en' + i, language: 'en', word: ['cat', 'dog', 'fox', 'owl', 'bear'][i] ?? 'animal ' + i },
+            translation: {
+                id: 'ru' + i,
+                language: 'ru',
+                word: ['кошка', 'собака', 'лиса', 'сова', 'медведь'][i] ?? 'животное ' + i,
+            },
+        }))
+        await page.route('http://127.0.0.1:4173/api/**', async (route) => {
+            const path = new URL(route.request().url()).pathname
+            if (path === '/api/me')
+                return route.fulfill({ json: { id: 1, username: 'reader', settings: { system_language: 'ru' } } })
+            if (path === '/api/settings') return route.fulfill({ json: { languages: ['en', 'ru'] } })
+            if (path === '/api/collections/animals')
+                return route.fulfill({
+                    json: {
+                        id: 'animals',
+                        title: 'Животные',
+                        is_owner: isOwner,
+                        is_published: true,
+                        languages: ['en', 'ru'],
+                        translations,
+                        translation_count: translations.length,
+                        vocabulary_count: 0,
+                        user_add_count: 0,
+                        created_at: '2026-10-27T12:00:00Z',
+                    },
+                })
+            return route.fulfill({ json: { added: 2, skipped: 0, user_add_count: 1 } })
+        })
+        await page.goto('/collections/animals')
+        const all = page.getByRole('checkbox', { name: 'Выбрать все переводы' })
+        const rows = page.getByRole('checkbox', { name: 'Выбрать перевод', exact: true })
+        await page.getByRole('button', { name: 'Добавить часть' }).click()
+        await expect(all).toBeChecked()
+        for (const width of [1200, 390]) {
+            await page.setViewportSize({ width, height: 900 })
+            const header = await all.boundingBox()
+            const row = await rows.first().boundingBox()
+            expect(header!.x).toBe(row!.x)
+            expect(header!.y).toBeLessThan(row!.y)
+        }
+        await all.click()
+        await expect(page.locator('input:checked')).toHaveCount(0)
+        await expect(page.getByRole('button', { name: 'Добавить 0' })).toBeDisabled()
+        await rows.first().click()
+        await expect(all).toHaveJSProperty('indeterminate', true)
+        await all.click()
+        await expect(page.locator('input:checked')).toHaveCount(101)
+        await all.click()
+        await rows.first().click()
+        await rows.nth(2).click()
+        const add = page.waitForRequest('**/add-to-vocabulary')
+        await page.getByRole('button', { name: 'Добавить 2' }).click()
+        expect((await add).postDataJSON()).toEqual({ translation_ids: ['0', '2'] })
+        await expect(all).toHaveCount(0)
+    })
+}
