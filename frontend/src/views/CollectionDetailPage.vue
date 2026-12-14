@@ -367,11 +367,11 @@
                         <input
                             type="checkbox"
                             :class="selectionCheckboxClass"
-                            :checked="allSelected"
+                            :checked="selectedCount > 0"
                             :indeterminate="selectedCount > 0 && !allSelected"
                             :disabled="isAddingToVocabulary"
                             :aria-label="t.collectionSelectAllLabel"
-                            @change="setAllSelected(!allSelected)"
+                            @change="setAllSelected(selectedCount === 0)"
                         />
                     </div>
                 </div>
