@@ -165,6 +165,19 @@ func TestLoginCallbackRejectsInvalidLocalPayload(t *testing.T) {
 // POST /api/logout (Logout) — public; clears the auth cookie.
 // ---------------------------------------------------------------------------
 
+func TestLogoutRespectsAccountChanges(t *testing.T) {
+	testkit.Truncate(t)
+	current, previous := testkit.CreateUser(t), testkit.CreateUser(t)
+	stale := testkit.AuthedRequest(t, current, http.MethodPost, "/api/logout", map[string]uint{"expected_user_id": previous.ID})
+	testkit.RequireStatus(t, stale, http.StatusPreconditionFailed)
+	require.Empty(t, stale.Result().Cookies())
+
+	valid := testkit.AuthedRequest(t, current, http.MethodPost, "/api/logout", map[string]uint{"expected_user_id": current.ID})
+	testkit.RequireStatus(t, valid, http.StatusOK)
+	require.Len(t, valid.Result().Cookies(), 1)
+	require.Negative(t, valid.Result().Cookies()[0].MaxAge)
+}
+
 func TestLogout(t *testing.T) {
 	testkit.Truncate(t)
 

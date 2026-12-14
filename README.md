@@ -15,7 +15,7 @@ Open the [installation page](https://termorize.daniil.online/install) on your ph
 
 The home screen icon opens Termorize in its own window. An active session takes you to Translation. Otherwise, sign in with Telegram or try a seven-day guest account. Use a regular browser tab for the Admin page.
 
-Termorize needs an internet connection. If launch fails offline, reconnect and tap **Retry**. The app uses the normal website deployment and version checks. The service worker only handles failed page loads and stores no account data.
+Termorize needs an internet connection. If launch fails offline, reconnect and tap **Retry**. The app uses the normal website deployment and version checks. The service worker handles failed page loads and incoming push notifications. It does not cache account data.
 
 ## Features
 
@@ -29,6 +29,20 @@ Termorize needs an internet connection. If launch fails offline, reconnect and t
 - **Telegram bot** — Schedule synced daily exercises by count, timezone, and active hours.
 - **Custom appearance** — Choose nine green, orange, and purple palettes, light or dark mode, and app languages.
 - **Browser extension** — Translate selected text on ordinary web pages with `Alt+T`, then edit or save it. A context-menu fallback handles embedded cross-origin frames. On Google Translate, save the current pair with `Ctrl+S` or review it first with `Ctrl+E`. See [installation instructions](browser-extension/README.md).
+
+## Web Push setup
+
+Web Push is optional. Leave `VAPID_PRIVATE_KEY` empty to keep notification controls hidden. To enable them, generate a P-256 key once in a trusted environment and save it as a backend secret.
+
+```sh
+node -e "console.log(require('node:crypto').generateKeyPairSync('ec', {namedCurve:'prime256v1'}).privateKey.export({format:'jwk'}).d)"
+```
+
+Set `VAPID_PRIVATE_KEY` to that value and `VAPID_CONTACT` to an operator email address without the `mailto:` prefix. Keep the key stable across deployments. The backend derives the public key for browsers. After key rotation, users need to reopen Settings and enable notifications again.
+
+On HTTPS or localhost, sign in and open **Settings → Push notifications → Enable notifications**. On iPhone and iPad, first launch Termorize from the Home Screen. **Send test notification** targets this browser only, once every 30 seconds. Signing out disconnects this browser. Each browser needs its own opt-in.
+
+The server stores the endpoint and encryption keys separately from anonymous install counts. Treat subscription data as sensitive. Backend code can call `services.SendPush(ctx, userID, message)` to reach all of a user's subscriptions. The service worker supports a notification body, a replacement tag, an optional app badge count and a destination of `/`, `/settings` or `/quiz`. There are no scheduled reminders yet.
 
 ## Screenshots
 

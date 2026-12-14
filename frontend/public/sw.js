@@ -33,3 +33,33 @@ function offlinePage() {
         { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }
     )
 }
+
+// An already installed offline-only worker cannot handle the first test push.
+self.addEventListener('install', (event) => event.waitUntil(self.skipWaiting()))
+
+self.addEventListener('push', (event) => {
+    let message
+    try {
+        message = event.data?.json()
+    } catch {
+        // Always show a visible notification, even for an unreadable payload.
+    }
+    const display = self.registration.showNotification('Termorize', {
+        body: message?.body || 'Termorize',
+        icon: '/icons/termorize-192.png',
+        tag: message?.tag,
+        data: { path: message?.path },
+    })
+    const badge = message?.badge
+    const update =
+        Number.isSafeInteger(badge) && badge >= 0 ? self.navigator.setAppBadge?.(badge)?.catch(() => {}) : undefined
+    event.waitUntil(Promise.all([display, update]))
+})
+
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close()
+    const path = event.notification.data?.path
+    const target = new URL(path === '/settings' || path === '/quiz' ? path : '/', self.location.origin)
+    // A window's URL can be stale after client-side navigation.
+    event.waitUntil(self.clients.openWindow(target.href))
+})

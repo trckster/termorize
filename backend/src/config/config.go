@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/ecdh"
+	"encoding/base64"
 	"net/url"
 	"os"
 	"termorize/src/logger"
@@ -10,10 +12,13 @@ import (
 )
 
 type Config struct {
-	Env       string
-	PublicURL string
-	Port      string
-	Secret    string
+	Env             string
+	PublicURL       string
+	Port            string
+	Secret          string
+	VAPIDPrivateKey string
+	VAPIDPublicKey  string
+	VAPIDContact    string
 
 	DBHost     string
 	DBPort     string
@@ -72,6 +77,16 @@ func getRequiredEnv(key string) string {
 func LoadEnv() {
 	config = loadJobEnv()
 	config.PublicURL = getEnv("PUBLIC_URL", "http://localhost:3000")
+	config.VAPIDPrivateKey = getEnv("VAPID_PRIVATE_KEY", "")
+	if config.VAPIDPrivateKey != "" {
+		raw, err := base64.RawURLEncoding.DecodeString(config.VAPIDPrivateKey)
+		key, keyErr := ecdh.P256().NewPrivateKey(raw)
+		if err != nil || keyErr != nil {
+			panic("Invalid VAPID_PRIVATE_KEY")
+		}
+		config.VAPIDPublicKey = base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes())
+		config.VAPIDContact = getRequiredEnv("VAPID_CONTACT")
+	}
 	config.Port = getEnv("PORT", "8080")
 	config.Secret = getRequiredEnv("SECRET")
 	config.TelegramBotToken = getRequiredEnv("TELEGRAM_BOT_TOKEN")
@@ -232,3 +247,7 @@ func GetSentryDSN() string {
 func GetEnv() string {
 	return config.Env
 }
+
+func GetVAPIDPublicKey() string  { return config.VAPIDPublicKey }
+func GetVAPIDPrivateKey() string { return config.VAPIDPrivateKey }
+func GetVAPIDContact() string    { return config.VAPIDContact }

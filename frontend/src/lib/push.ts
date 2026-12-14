@@ -1,0 +1,143 @@
+import apiCall from '@/api/index.ts'
+import { isTelegramWebApp } from '@/lib/telegram'
+
+export function supportsPush() {
+    return (
+        window.top === window &&
+        !isTelegramWebApp() &&
+        window.isSecureContext &&
+        'serviceWorker' in navigator &&
+        'PushManager' in window &&
+        'Notification' in window
+    )
+}
+
+let session: { userID: number; subscription?: PushSubscription } | undefined
+
+export function setPushAccount(userID?: number) {
+    session = userID ? { userID } : undefined
+    if (session) void checkPush().catch(() => {})
+}
+
+async function currentSubscription() {
+    if (!supportsPush()) return null
+    const registration = await navigator.serviceWorker.getRegistration('/')
+    return registration?.pushManager.getSubscription() ?? null
+}
+
+function deleteRegistration(subscription: PushSubscription, userID: number) {
+    return apiCall('/push-subscriptions', 'DELETE', {
+        endpoint: subscription.endpoint,
+        expected_user_id: userID,
+    })
+}
+
+async function removeSubscription(subscription: PushSubscription, userID: number) {
+    await deleteRegistration(subscription, userID)
+    if (session?.subscription?.endpoint === subscription.endpoint) session.subscription = undefined
+    await subscription.unsubscribe()
+}
+
+export async function disconnectPush(subscription: PushSubscription) {
+    const owner = session
+    const current = await currentSubscription()
+    if (!owner || owner !== session) throw new Error('Push session changed')
+    if (current?.endpoint !== subscription.endpoint) {
+        // Another tab may have enabled a replacement. Refresh before asking the user to retry.
+        return checkPush()
+    }
+    await removeSubscription(current, owner.userID)
+    return checkPush()
+}
+
+async function revokeAfterLogout(subscription: PushSubscription, userID: number) {
+    if (session) return
+    try {
+        await deleteRegistration(subscription, userID)
+    } catch (error) {
+        // With a cleared cookie (401) local revocation is still needed. A different account returns 412.
+        if ((error as { status?: number }).status !== 401) return
+    }
+    if (!session) await subscription.unsubscribe()
+}
+
+export async function preparePushLogout() {
+    const owner = session
+    session = undefined
+    if (!owner || !supportsPush()) return
+    const lookup = currentSubscription().catch(() => null)
+    const current = await Promise.race([lookup, new Promise<undefined>((resolve) => window.setTimeout(resolve, 1500))])
+    const target = current ?? owner.subscription
+    return {
+        endpoint: target?.endpoint,
+        async finish() {
+            if (session) return
+            if (target) void target.unsubscribe().catch(() => {})
+            if (current !== undefined) return
+            // A lookup that outlived logout may now point to a different account.
+            const late = await lookup
+            if (!late || late.endpoint === target?.endpoint || session) return
+            await revokeAfterLogout(late, owner.userID)
+        },
+    }
+}
+
+// Never carry a previous account's opt-in into a new session.
+export async function checkPush(publicKey?: string) {
+    const owner = session
+    if (!owner) return null
+    const subscription = await currentSubscription()
+    if (owner !== session || !subscription) return null
+    const { body } = await apiCall<{ enabled: boolean; revoke: boolean }>('/push-subscriptions/status', 'POST', {
+        ...subscription.toJSON(),
+        expected_user_id: owner.userID,
+    })
+    if (owner !== session) return null
+    if (body.revoke) {
+        await subscription.unsubscribe()
+        return null
+    }
+    const key = subscription.options.applicationServerKey
+    const currentKey = key && new Uint8Array(key)
+    if (publicKey && currentKey && !decodeKey(publicKey).every((byte, i) => byte === currentKey[i])) {
+        await removeSubscription(subscription, owner.userID)
+        return null
+    }
+    if (!body.enabled) return null
+    owner.subscription = subscription
+    return subscription
+}
+
+function decodeKey(publicKey: string) {
+    return Uint8Array.from(atob(publicKey.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
+}
+
+export async function enablePush(registration: ServiceWorkerRegistration, publicKey: string) {
+    const owner = session
+    if (!owner) return null
+    // subscribe() can prompt for permission and must run directly from the click.
+    const subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: decodeKey(publicKey),
+    })
+    if (owner !== session) {
+        if (!session) await subscription.unsubscribe()
+        return null
+    }
+    // subscribe() can return another tab's subscription. A failed PUT does not prove it is orphaned.
+    await apiCall('/push-subscriptions', 'PUT', { ...subscription.toJSON(), expected_user_id: owner.userID })
+    if (owner !== session) {
+        await revokeAfterLogout(subscription, owner.userID)
+        return null
+    }
+    owner.subscription = subscription
+    return subscription
+}
+
+export function testPush(subscription: PushSubscription) {
+    if (!session) throw new Error('No active push session')
+    return apiCall('/push-subscriptions/test', 'POST', {
+        endpoint: subscription.endpoint,
+        expected_user_id: session.userID,
+    })
+}

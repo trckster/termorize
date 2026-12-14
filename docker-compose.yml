@@ -4,6 +4,8 @@ x-backend-env: &backend-env
   TELEGRAM_WEBHOOK_URL: ${TELEGRAM_WEBHOOK_URL}
   PORT: '8080'
   SECRET: ${SECRET}
+  VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+  VAPID_CONTACT: ${VAPID_CONTACT:-}
   DB_HOST: postgres
   DB_PORT: '5432'
   DB_NAME: ${DB_NAME:-termorize}

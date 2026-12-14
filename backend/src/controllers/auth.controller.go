@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"termorize/src/config"
 	"termorize/src/enums"
 	"termorize/src/http/validators"
+	"termorize/src/logger"
 	"termorize/src/models"
 	"termorize/src/services"
 	"time"
@@ -147,6 +149,33 @@ func Me(c *gin.Context) {
 }
 
 func Logout(c *gin.Context) {
+	var request struct {
+		ExpectedUserID uint   `json:"expected_user_id"`
+		PushEndpoint   string `json:"push_endpoint" binding:"max=2048"`
+	}
+	if c.Request.ContentLength != 0 {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+		if c.ShouldBindJSON(&request) != nil {
+			c.Status(http.StatusBadRequest)
+			return
+		}
+	}
+	if token, err := auth.GetAuthCookie(c); err == nil && request.ExpectedUserID != 0 {
+		if id, err := auth.DecodeJWT(token); err == nil {
+			if id != request.ExpectedUserID {
+				c.Status(http.StatusPreconditionFailed)
+				return
+			}
+			// Clear the session even if cleanup fails. The browser also revokes its subscription.
+			if request.PushEndpoint != "" {
+				ctx, cancel := context.WithTimeout(c.Request.Context(), time.Second)
+				defer cancel()
+				if services.UnsubscribePush(ctx, id, request.PushEndpoint) != nil {
+					logger.L().Warn("failed to remove push subscription on logout")
+				}
+			}
+		}
+	}
 	auth.DeleteAuthCookie(c)
 }
 

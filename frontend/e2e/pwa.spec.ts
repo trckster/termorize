@@ -5,7 +5,7 @@ test.use({
     userAgent: 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/133.0.0.0 Mobile Safari/537.36',
 })
 
-async function setup(page: Page, signedIn = false, telegram = false) {
+async function setup(page: Page, signedIn = false, telegram = false, userId = 42) {
     await page.route('https://telegram.org/**', (route) =>
         route.fulfill({
             contentType: 'application/javascript',
@@ -20,6 +20,7 @@ async function setup(page: Page, signedIn = false, telegram = false) {
         if (!signedIn) return route.fulfill({ status: 401, json: {} })
         return route.fulfill({
             json: {
+                id: userId,
                 name: 'Alex',
                 is_admin: true,
                 settings: {
@@ -457,4 +458,364 @@ test.describe('iPhone install hint', () => {
         await page.keyboard.press('Escape')
         await expect(hint).toHaveCount(0)
     })
+})
+
+test('push is opt-in per browser, can be tested, and disconnects on sign out', async ({ page }) => {
+    await setup(page, true)
+    const endpoint = 'https://web.push.apple.com/device'
+    const requests: string[] = []
+    await page.route('**/api/settings', (route) =>
+        route.fulfill({ json: { languages: ['en', 'it'], push_public_key: 'AQID' } })
+    )
+    await page.route('**/api/push-subscriptions**', (route) => {
+        const request = route.request()
+        expect(request.postDataJSON().endpoint).toBe(endpoint)
+        requests.push(request.method() + ' ' + new URL(request.url()).pathname)
+        return route.fulfill({ status: 204 })
+    })
+    await page.addInitScript((endpoint) => {
+        Object.defineProperty(Notification, 'permission', { value: 'default' })
+        let subscribed = false
+        const subscription = {
+            endpoint,
+            options: {},
+            toJSON: () => ({ endpoint, keys: { auth: 'auth', p256dh: 'key' } }),
+            unsubscribe: async () => {
+                subscribed = false
+                document.body.dataset.revoked = 'yes'
+            },
+        }
+        const registration = {
+            pushManager: {
+                getSubscription: async () => (subscribed ? subscription : null),
+                subscribe: async () => {
+                    if (!navigator.userActivation.isActive) throw new Error('Missing user gesture')
+                    subscribed = true
+                    delete document.body.dataset.revoked
+                    return subscription
+                },
+            },
+        }
+        Object.defineProperty(navigator, 'serviceWorker', {
+            value: {
+                getRegistration: async () => registration,
+                register: async () => registration,
+                ready: Promise.resolve(registration),
+            },
+        })
+    }, endpoint)
+    await page.goto('/settings')
+    const enable = page.getByRole('button', { name: 'Enable notifications' })
+    await expect(enable).toBeEnabled()
+    expect(requests).toEqual([])
+    await enable.click()
+    await page.getByRole('button', { name: 'Send test notification' }).click()
+    await expect(page.getByText('Test notification sent.')).toBeVisible()
+    await page.getByRole('button', { name: 'Turn off', exact: true }).click()
+    await enable.click()
+    await expect(page.getByRole('button', { name: 'Send test notification' })).toBeVisible()
+    await page.evaluate(() => {
+        navigator.serviceWorker.getRegistration = () => new Promise(() => {})
+    })
+    const signedOut = page.waitForRequest('**/api/logout', { timeout: 5000 })
+    await page.locator('header [aria-haspopup="menu"]').click()
+    await page.getByRole('menuitem', { name: 'Logout' }).click()
+    await expect(page.locator('body')).toHaveAttribute('data-revoked', 'yes')
+    expect((await signedOut).postDataJSON().push_endpoint).toBe(endpoint)
+    await expect
+        .poll(() => requests)
+        .toEqual([
+            'PUT /api/push-subscriptions',
+            'POST /api/push-subscriptions/test',
+            'DELETE /api/push-subscriptions',
+            'PUT /api/push-subscriptions',
+        ])
+})
+
+test('a subscription belonging to another account is revoked without subscribing again', async ({ page }) => {
+    await setup(page, true)
+    await page.route('**/api/settings', (route) =>
+        route.fulfill({ json: { languages: ['en', 'it'], push_public_key: 'AQID' } })
+    )
+    await page.route('**/api/push-subscriptions/status', (route) =>
+        route.fulfill({ json: { enabled: false, revoke: true } })
+    )
+    await page.addInitScript(() => {
+        Object.defineProperty(Notification, 'permission', { value: 'granted' })
+        const registration = {
+            pushManager: {
+                getSubscription: async () => ({
+                    endpoint: 'https://web.push.apple.com/previous',
+                    toJSON: () => ({ endpoint: 'https://web.push.apple.com/previous' }),
+                    unsubscribe: async () => {
+                        document.body.dataset.revoked = 'yes'
+                    },
+                }),
+            },
+        }
+        Object.defineProperty(navigator, 'serviceWorker', {
+            value: {
+                getRegistration: async () => registration,
+                register: async () => registration,
+                ready: Promise.resolve(registration),
+            },
+        })
+    })
+    await page.goto('/settings')
+    await expect(page.locator('body')).toHaveAttribute('data-revoked', 'yes')
+    await expect(page.getByRole('button', { name: 'Enable notifications' })).toBeEnabled()
+})
+
+for (const switched of [false, true]) {
+    test(`late sign-out lookup ${switched ? 'preserves a new account' : 'revokes the signed-out subscription'}`, async ({
+        page,
+        context,
+    }) => {
+        await setup(page, true)
+        await mockSharedPush(page)
+        await page.addInitScript(() => {
+            const getRegistration = navigator.serviceWorker.getRegistration.bind(navigator.serviceWorker)
+            navigator.serviceWorker.getRegistration = async () => {
+                await new Promise((resolve) => window.addEventListener('finish-lookup', resolve, { once: true }))
+                return getRegistration()
+            }
+        })
+        await page.route('**/api/push-subscriptions', (route) => {
+            expect(route.request().postDataJSON().expected_user_id).toBe(42)
+            return route.fulfill({ status: switched ? 412 : 401 })
+        })
+        await page.goto('/settings')
+        const signedOut = page.waitForResponse('**/api/logout', { timeout: 5000 })
+        await page.locator('header [aria-haspopup="menu"]').click()
+        await page.getByRole('menuitem', { name: 'Logout' }).click()
+        await signedOut
+        if (switched) {
+            const nextTab = await context.newPage()
+            await setup(nextTab, true, false, 43)
+            await mockSharedPush(nextTab)
+            await nextTab.route('**/api/settings', (route) =>
+                route.fulfill({ json: { languages: ['en', 'it'], push_public_key: 'AQID' } })
+            )
+            await nextTab.goto('/settings')
+            await nextTab.getByRole('button', { name: 'Enable notifications' }).click()
+            await expect(nextTab.getByRole('button', { name: 'Send test notification' })).toBeVisible()
+        } else {
+            await page.evaluate(() => localStorage.setItem('test-subscription', 'active'))
+        }
+        const checked = page.waitForResponse('**/api/push-subscriptions', { timeout: 5000 })
+        await page.evaluate(() => window.dispatchEvent(new Event('finish-lookup')))
+        await (await checked).finished()
+        await expect
+            .poll(() => page.evaluate(() => localStorage.getItem('test-subscription')))
+            .toBe(switched ? 'active' : null)
+    })
+}
+
+test('sign-out cancels an opt-in while the browser is still asking for permission', async ({ page }) => {
+    await setup(page, true)
+    await page.route('**/api/settings', (route) =>
+        route.fulfill({ json: { languages: ['en', 'it'], push_public_key: 'AQID' } })
+    )
+    const registrations: string[] = []
+    await page.route('**/api/push-subscriptions', (route) => {
+        if (route.request().method() === 'PUT') registrations.push(route.request().url())
+        return route.fulfill({ status: 204 })
+    })
+    await page.route('**/api/logout', () => {})
+    await page.addInitScript(() => {
+        Object.defineProperty(Notification, 'permission', { value: 'default' })
+        const registration = {
+            pushManager: {
+                getSubscription: async () => null,
+                subscribe: async () => {
+                    await new Promise((resolve) => window.addEventListener('grant-push', resolve, { once: true }))
+                    return {
+                        endpoint: 'https://web.push.apple.com/pending',
+                        toJSON: () => ({ endpoint: 'https://web.push.apple.com/pending' }),
+                        unsubscribe: async () => {
+                            document.body.dataset.revoked = 'yes'
+                        },
+                    }
+                },
+            },
+        }
+        Object.defineProperty(navigator, 'serviceWorker', {
+            value: {
+                getRegistration: async () => registration,
+                register: async () => registration,
+                ready: Promise.resolve(registration),
+            },
+        })
+    })
+    await page.goto('/settings')
+    await page.getByRole('button', { name: 'Enable notifications' }).click()
+    const logout = page.waitForRequest('**/api/logout', { timeout: 5000 })
+    await page.locator('header [aria-haspopup="menu"]').click()
+    await page.getByRole('menuitem', { name: 'Logout' }).click()
+    await logout
+    await page.evaluate(() => window.dispatchEvent(new Event('grant-push')))
+    await expect(page.locator('body')).toHaveAttribute('data-revoked', 'yes')
+    expect(registrations).toEqual([])
+})
+
+async function mockSharedPush(tab: Page) {
+    await tab.addInitScript(() => {
+        Object.defineProperty(Notification, 'permission', { value: 'granted' })
+        const subscription = {
+            endpoint: 'https://web.push.apple.com/shared',
+            options: {},
+            toJSON: () => ({ endpoint: subscription.endpoint }),
+            unsubscribe: async () => localStorage.removeItem('test-subscription'),
+        }
+        const registration = {
+            pushManager: {
+                getSubscription: async () => (localStorage.getItem('test-subscription') ? subscription : null),
+                subscribe: async () => {
+                    localStorage.setItem('test-subscription', 'active')
+                    return subscription
+                },
+            },
+        }
+        Object.defineProperty(navigator, 'serviceWorker', {
+            value: {
+                getRegistration: async () => registration,
+                register: async () => registration,
+                ready: Promise.resolve(registration),
+            },
+        })
+    })
+}
+
+test('an old tab cannot revoke a subscription enabled by a new account', async ({ page, context }) => {
+    const current = await context.newPage()
+    let signedIn = 42
+    let registered = false
+    for (const [tab, id] of [
+        [page, 42],
+        [current, 43],
+    ] as const) {
+        await setup(tab, true, false, id)
+        await tab.route('**/api/settings', (route) =>
+            route.fulfill({ json: { languages: ['en', 'it'], push_public_key: 'AQID' } })
+        )
+        await tab.route('**/api/push-subscriptions', (route) => {
+            if (route.request().postDataJSON().expected_user_id !== signedIn) return route.fulfill({ status: 412 })
+            registered = true
+            return route.fulfill({ status: 204 })
+        })
+        await tab.route('**/api/push-subscriptions/status', (route) => {
+            if (route.request().postDataJSON().expected_user_id !== signedIn) return route.fulfill({ status: 412 })
+            return route.fulfill({ json: { enabled: registered } })
+        })
+        await mockSharedPush(tab)
+        signedIn = id
+        await tab.goto('/settings')
+        await expect(tab.getByRole('button', { name: 'Enable notifications' })).toBeEnabled()
+    }
+    await current.getByRole('button', { name: 'Enable notifications' }).click()
+    await expect(current.getByRole('button', { name: 'Send test notification' })).toBeVisible()
+    await page.getByRole('button', { name: 'Enable notifications' }).click()
+    await expect(page.getByRole('button', { name: 'Reload page' })).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Reload page' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Turn off', exact: true })).toHaveCount(0)
+    expect(await current.evaluate(() => localStorage.getItem('test-subscription'))).toBe('active')
+
+    await page.route('**/api/logout', (route) => {
+        expect(route.request().postDataJSON()).toEqual({
+            expected_user_id: 42,
+            push_endpoint: 'https://web.push.apple.com/shared',
+        })
+        return route.fulfill({ status: 412 })
+    })
+    await page.locator('header [aria-haspopup="menu"]').click()
+    const reload = page.waitForEvent('load', { timeout: 5000 })
+    await page.getByRole('menuitem', { name: 'Logout' }).click()
+    await reload
+    expect(await current.evaluate(() => localStorage.getItem('test-subscription'))).toBe('active')
+})
+
+test('checking Settings in a second tab preserves a pending opt-in', async ({ page, context }) => {
+    const second = await context.newPage()
+    const pending = Promise.withResolvers<void>()
+    for (const tab of [page, second]) {
+        await setup(tab, true)
+        await mockSharedPush(tab)
+        await tab.route('**/api/settings', (route) =>
+            route.fulfill({ json: { languages: ['en', 'it'], push_public_key: 'AQID' } })
+        )
+        await tab.route('**/api/push-subscriptions/status', (route) =>
+            route.fulfill({ json: { enabled: false, revoke: false } })
+        )
+    }
+    await page.route('**/api/push-subscriptions', async (route) => {
+        await pending.promise
+        await route.fulfill({ status: 204 })
+    })
+    await page.goto('/settings')
+    const put = page.waitForRequest('**/api/push-subscriptions')
+    await page.getByRole('button', { name: 'Enable notifications' }).click()
+    await put
+    await second.goto('/settings')
+    await expect(second.getByRole('button', { name: 'Enable notifications' })).toBeEnabled()
+    pending.resolve()
+    await expect(page.getByRole('button', { name: 'Send test notification' })).toBeVisible()
+    expect(await page.evaluate(() => localStorage.getItem('test-subscription'))).toBe('active')
+})
+
+test('turning off a replaced subscription keeps a retry action on network failure', async ({ page }) => {
+    await setup(page, true)
+    await mockSharedPush(page)
+    await page.route('**/api/settings', (route) =>
+        route.fulfill({ json: { languages: ['en', 'it'], push_public_key: 'AQID' } })
+    )
+    let failed = false
+    await page.route('**/api/push-subscriptions/status', (route) =>
+        failed ? route.abort() : route.fulfill({ json: { enabled: true, revoke: false } })
+    )
+    await page.route('**/api/push-subscriptions', (route) => {
+        if (route.request().method() === 'DELETE') {
+            expect(route.request().postDataJSON().endpoint).toBe('https://web.push.apple.com/replacement')
+            failed = true
+            return route.fulfill({ status: 503 })
+        }
+        return route.fulfill({ status: 204 })
+    })
+    await page.goto('/settings')
+    await page.getByRole('button', { name: 'Enable notifications' }).click()
+    const off = page.getByRole('button', { name: 'Turn off', exact: true })
+    await expect(off).toBeVisible()
+    await page.evaluate(async () => {
+        const original = await navigator.serviceWorker.getRegistration()
+        const sub = (await original!.pushManager.getSubscription())!
+        const endpoint = 'https://web.push.apple.com/replacement'
+        const replacement = { ...sub, endpoint, toJSON: () => ({ endpoint }) }
+        Object.assign(original!.pushManager, { getSubscription: async () => replacement })
+    })
+    await off.click()
+    await expect(off).toBeEnabled()
+    expect(failed).toBe(false)
+    await off.click()
+    await expect(page.getByText('Couldn’t update notifications. Please try again.')).toBeVisible()
+    await expect(off).toBeEnabled()
+    expect(failed).toBe(true)
+})
+
+test('logout sends a newly discovered subscription with the account even when standalone DELETE is unavailable', async ({
+    page,
+}) => {
+    await setup(page, true)
+    await mockSharedPush(page)
+    await page.route('**/api/push-subscriptions', (route) => route.fulfill({ status: 503 }))
+    await page.goto('/settings')
+    await expect(page.locator('header [aria-haspopup="menu"]')).toBeVisible()
+    await page.evaluate(() => localStorage.setItem('test-subscription', 'active'))
+    const signedOut = page.waitForRequest('**/api/logout', { timeout: 5000 })
+    await page.locator('header [aria-haspopup="menu"]').click()
+    await page.getByRole('menuitem', { name: 'Logout' }).click()
+    expect((await signedOut).postDataJSON()).toEqual({
+        expected_user_id: 42,
+        push_endpoint: 'https://web.push.apple.com/shared',
+    })
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('test-subscription'))).toBeNull()
 })
