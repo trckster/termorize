@@ -141,3 +141,83 @@ test('retry an incomplete load and keep search active in show-all mode', async (
     await expect(showAll).toBeChecked()
     expect(requests.at(-1)).toEqual({ page: 1, pageSize: 1000, search: 'traduzione 100' })
 })
+
+test('only Shift-click skips word deletion confirmation', async ({ page }) => {
+    const requests = await mockVocabulary(page)
+    const deletions: string[] = []
+    await page.route('/api/vocabulary/2', async (route) => {
+        deletions.push(route.request().method())
+        await route.fulfill({ status: 204 })
+    })
+    const button = page.getByRole('button', { name: 'Delete word 2 to traduzione 2', exact: true })
+    await button.hover()
+    await expect(page.getByRole('tooltip')).toHaveText('Shift + click to delete without confirmation')
+    await button.click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(deletions).toEqual([])
+
+    await button.click({ modifiers: ['Shift'] })
+    await expect.poll(() => requests.length).toBe(2)
+    expect(deletions).toEqual(['DELETE'])
+    await expect(dialog).toHaveCount(0)
+
+    await button.click()
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect.poll(() => deletions).toEqual(['DELETE', 'DELETE'])
+})
+
+test('show a loader on the deleting row, recover on failure and collapse on success', async ({ page }) => {
+    await mockVocabulary(page)
+    const button = page.getByRole('button', { name: 'Delete word 2 to traduzione 2', exact: true })
+    const loader = button.getByRole('status')
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => {
+        release = resolve
+    })
+    await page.route('/api/vocabulary/2', async (route) => {
+        await pending
+        await route.fulfill({ status: 503, json: {} })
+    })
+    await button.click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+    await page.mouse.move(0, 0)
+    await expect(loader).toHaveText('Deleting...')
+    await expect(loader.locator('[aria-hidden="true"]')).toBeVisible()
+    await expect(button).toHaveCSS('opacity', '1')
+    await expect(button).toBeDisabled()
+    release()
+    await expect(page.getByText('Failed to delete translation. Please try again.')).toBeVisible()
+    await expect(loader).toHaveCount(0)
+    await expect(button).toBeEnabled()
+
+    await page.route('/api/vocabulary/2', (route) => route.fulfill({ status: 204 }))
+    await page.route('/api/vocabulary?*', (route) =>
+        route.fulfill({
+            json: { data: [words[0], words[2]], pagination: { page: 1, page_size: 20, total: 2, total_pages: 1 } },
+        })
+    )
+    const next = page.getByText('word 3', { exact: true })
+    const before = (await next.boundingBox())!.y
+    // Freeze the row mid-collapse without relying on the browser's frame rate.
+    await button.evaluate((element) => {
+        const row = element.closest<HTMLElement>('[aria-busy]')!
+        const animate = row.animate.bind(row)
+        row.animate = (frames, options) => {
+            const animation = animate(frames, options)
+            animation.pause()
+            animation.currentTime = Number(animation.effect!.getComputedTiming().endTime) * 0.7
+            return animation
+        }
+    })
+    await button.click({ modifiers: ['Shift'] })
+    const row = page.locator('div[aria-busy="true"]').filter({ has: button })
+    await expect(row).toHaveCSS('opacity', '0')
+    const midway = (await next.boundingBox())!.y
+    expect(midway).toBeLessThan(before)
+    await row.evaluate((element) => element.getAnimations()[0].finish())
+    await expect(button).toHaveCount(0)
+    expect((await next.boundingBox())!.y).toBeLessThan(midway)
+})
