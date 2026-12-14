@@ -536,18 +536,21 @@ test('push is opt-in per browser, can be tested, and disconnects on sign out', a
         ])
 })
 
-test('a subscription missing from the signed-in account is revoked without subscribing again', async ({ page }) => {
+test('a subscription belonging to another account is revoked without subscribing again', async ({ page }) => {
     await setup(page, true)
     await page.route('**/api/settings', (route) =>
         route.fulfill({ json: { languages: ['en', 'it'], push_public_key: 'AQID' } })
     )
-    await page.route('**/api/push-subscriptions/status', (route) => route.fulfill({ json: { enabled: false } }))
+    await page.route('**/api/push-subscriptions/status', (route) =>
+        route.fulfill({ json: { enabled: false, revoke: true } })
+    )
     await page.addInitScript(() => {
         Object.defineProperty(Notification, 'permission', { value: 'granted' })
         const registration = {
             pushManager: {
                 getSubscription: async () => ({
                     endpoint: 'https://web.push.apple.com/previous',
+                    toJSON: () => ({ endpoint: 'https://web.push.apple.com/previous' }),
                     unsubscribe: async () => {
                         document.body.dataset.revoked = 'yes'
                     },
@@ -646,6 +649,34 @@ test('sign-out cancels an opt-in while the browser is still asking for permissio
     expect(registrations).toEqual([])
 })
 
+async function mockSharedPush(tab: Page) {
+    await tab.addInitScript(() => {
+        Object.defineProperty(Notification, 'permission', { value: 'granted' })
+        const subscription = {
+            endpoint: 'https://web.push.apple.com/shared',
+            options: {},
+            toJSON: () => ({ endpoint: subscription.endpoint }),
+            unsubscribe: async () => localStorage.removeItem('test-subscription'),
+        }
+        const registration = {
+            pushManager: {
+                getSubscription: async () => (localStorage.getItem('test-subscription') ? subscription : null),
+                subscribe: async () => {
+                    localStorage.setItem('test-subscription', 'active')
+                    return subscription
+                },
+            },
+        }
+        Object.defineProperty(navigator, 'serviceWorker', {
+            value: {
+                getRegistration: async () => registration,
+                register: async () => registration,
+                ready: Promise.resolve(registration),
+            },
+        })
+    })
+}
+
 test('an old tab cannot revoke a subscription enabled by a new account', async ({ page, context }) => {
     const current = await context.newPage()
     let signedIn = 42
@@ -658,37 +689,16 @@ test('an old tab cannot revoke a subscription enabled by a new account', async (
         await tab.route('**/api/settings', (route) =>
             route.fulfill({ json: { languages: ['en', 'it'], push_public_key: 'AQID' } })
         )
-        await tab.route('**/api/push-subscriptions/status', (route) => route.fulfill({ json: { enabled: registered } }))
         await tab.route('**/api/push-subscriptions', (route) => {
-            if (route.request().postDataJSON().expected_user_id !== signedIn) return route.fulfill({ status: 409 })
+            if (route.request().postDataJSON().expected_user_id !== signedIn) return route.fulfill({ status: 412 })
             registered = true
             return route.fulfill({ status: 204 })
         })
-        await tab.addInitScript(() => {
-            Object.defineProperty(Notification, 'permission', { value: 'granted' })
-            const subscription = {
-                endpoint: 'https://web.push.apple.com/shared',
-                options: {},
-                toJSON: () => ({ endpoint: subscription.endpoint }),
-                unsubscribe: async () => localStorage.removeItem('test-subscription'),
-            }
-            const registration = {
-                pushManager: {
-                    getSubscription: async () => (localStorage.getItem('test-subscription') ? subscription : null),
-                    subscribe: async () => {
-                        localStorage.setItem('test-subscription', 'active')
-                        return subscription
-                    },
-                },
-            }
-            Object.defineProperty(navigator, 'serviceWorker', {
-                value: {
-                    getRegistration: async () => registration,
-                    register: async () => registration,
-                    ready: Promise.resolve(registration),
-                },
-            })
+        await tab.route('**/api/push-subscriptions/status', (route) => {
+            if (route.request().postDataJSON().expected_user_id !== signedIn) return route.fulfill({ status: 412 })
+            return route.fulfill({ json: { enabled: registered } })
         })
+        await mockSharedPush(tab)
         signedIn = id
         await tab.goto('/settings')
         await expect(tab.getByRole('button', { name: 'Enable notifications' })).toBeEnabled()
@@ -696,6 +706,37 @@ test('an old tab cannot revoke a subscription enabled by a new account', async (
     await current.getByRole('button', { name: 'Enable notifications' }).click()
     await expect(current.getByRole('button', { name: 'Send test notification' })).toBeVisible()
     await page.getByRole('button', { name: 'Enable notifications' }).click()
-    await expect(page.getByText('Couldn’t update notifications. Please try again.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Reload page' })).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Reload page' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Turn off', exact: true })).toHaveCount(0)
     expect(await current.evaluate(() => localStorage.getItem('test-subscription'))).toBe('active')
+})
+
+test('checking Settings in a second tab preserves a pending opt-in', async ({ page, context }) => {
+    const second = await context.newPage()
+    const pending = Promise.withResolvers<void>()
+    for (const tab of [page, second]) {
+        await setup(tab, true)
+        await mockSharedPush(tab)
+        await tab.route('**/api/settings', (route) =>
+            route.fulfill({ json: { languages: ['en', 'it'], push_public_key: 'AQID' } })
+        )
+        await tab.route('**/api/push-subscriptions/status', (route) =>
+            route.fulfill({ json: { enabled: false, revoke: false } })
+        )
+    }
+    await page.route('**/api/push-subscriptions', async (route) => {
+        await pending.promise
+        await route.fulfill({ status: 204 })
+    })
+    await page.goto('/settings')
+    const put = page.waitForRequest('**/api/push-subscriptions')
+    await page.getByRole('button', { name: 'Enable notifications' }).click()
+    await put
+    await second.goto('/settings')
+    await expect(second.getByRole('button', { name: 'Enable notifications' })).toBeEnabled()
+    pending.resolve()
+    await expect(page.getByRole('button', { name: 'Send test notification' })).toBeVisible()
+    expect(await page.evaluate(() => localStorage.getItem('test-subscription'))).toBe('active')
 })

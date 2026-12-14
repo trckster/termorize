@@ -72,6 +72,15 @@ func SubscribePush(userID uint, s webpush.Subscription) (bool, error) {
 	return result.RowsAffected == 1, result.Error
 }
 
+// A subscription missing from the database may still be registering in another tab.
+// Only request revocation when the browser proves it holds a different account's subscription.
+func PushStatus(userID uint, s webpush.Subscription) (bool, bool, error) {
+	var status struct{ Enabled, Revoke bool }
+	err := db.DB.Raw(`SELECT user_id = ? AS enabled, user_id <> ? AND auth = ? AS revoke
+        FROM push_subscriptions WHERE endpoint = ?`, userID, userID, s.Keys.Auth, s.Endpoint).Scan(&status).Error
+	return status.Enabled, status.Revoke, err
+}
+
 func PushEnabled(userID uint, endpoint string) (bool, error) {
 	var enabled bool
 	err := db.DB.Raw("SELECT EXISTS (SELECT 1 FROM push_subscriptions WHERE user_id=? AND endpoint=?)", userID, endpoint).Scan(&enabled).Error

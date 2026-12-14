@@ -47,26 +47,34 @@ func TestPushSubscriptionOwnership(t *testing.T) {
 	device := subscription(t, "https://web.push.apple.com/device")
 	testkit.RequireStatus(t, testkit.Request(t, http.MethodPut, pushRoute, device), http.StatusUnauthorized)
 	stale := map[string]any{"endpoint": device.Endpoint, "keys": device.Keys, "expected_user_id": other.ID}
-	testkit.RequireStatus(t, testkit.AuthedRequest(t, owner, http.MethodPut, pushRoute, stale), http.StatusConflict)
+	for _, op := range []struct{ method, path string }{
+		{http.MethodPut, pushRoute}, {http.MethodDelete, pushRoute},
+		{http.MethodPost, pushRoute + "/status"}, {http.MethodPost, pushRoute + "/test"},
+	} {
+		testkit.RequireStatus(t, testkit.AuthedRequest(t, owner, op.method, op.path, stale), http.StatusPreconditionFailed)
+	}
 	for range 2 {
 		testkit.RequireStatus(t, testkit.AuthedRequest(t, owner, http.MethodPut, pushRoute, device), http.StatusNoContent)
 	}
 	testkit.RequireStatus(t, testkit.AuthedRequest(t, other, http.MethodPut, pushRoute, device), http.StatusConflict)
 	testkit.RequireStatus(t, testkit.AuthedRequest(t, other, http.MethodPost, pushRoute+"/test", device), http.StatusGone)
 	testkit.RequireStatus(t, testkit.AuthedRequest(t, other, http.MethodDelete, pushRoute, device), http.StatusNoContent)
-	status := func(want bool) {
+	status := func(user models.User, wantEnabled, wantRevoke bool) {
 		t.Helper()
-		rec := testkit.AuthedRequest(t, owner, http.MethodPost, pushRoute+"/status", device)
+		rec := testkit.AuthedRequest(t, user, http.MethodPost, pushRoute+"/status", device)
 		testkit.RequireStatus(t, rec, http.StatusOK)
 		var body struct {
 			Enabled bool `json:"enabled"`
+			Revoke  bool `json:"revoke"`
 		}
 		testkit.DecodeJSON(t, rec, &body)
-		require.Equal(t, want, body.Enabled)
+		require.Equal(t, wantEnabled, body.Enabled)
+		require.Equal(t, wantRevoke, body.Revoke)
 	}
-	status(true)
+	status(owner, true, false)
+	status(other, false, true)
 	testkit.RequireStatus(t, testkit.AuthedRequest(t, owner, http.MethodDelete, pushRoute, device), http.StatusNoContent)
-	status(false)
+	status(owner, false, false)
 }
 
 func TestPushRejectsInvalidSubscriptions(t *testing.T) {

@@ -10,26 +10,40 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+type pushRequest struct {
+	webpush.Subscription
+	ExpectedUserID uint `json:"expected_user_id"`
+}
+
+func readPushRequest(c *gin.Context) *pushRequest {
+	var request pushRequest
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+	if c.ShouldBindJSON(&request) != nil || len(request.Endpoint) == 0 || len(request.Endpoint) > 2048 {
+		c.Status(http.StatusBadRequest)
+		return nil
+	}
+	// A different tab can change the session cookie without updating this page.
+	if request.ExpectedUserID != 0 && request.ExpectedUserID != c.MustGet("userID").(uint) {
+		c.Status(http.StatusPreconditionFailed)
+		return nil
+	}
+	return &request
+}
+
 func SubscribePush(c *gin.Context) {
 	if config.GetVAPIDPublicKey() == "" {
 		c.Status(http.StatusServiceUnavailable)
 		return
 	}
-	var request struct {
-		webpush.Subscription
-		ExpectedUserID uint `json:"expected_user_id"`
+	request := readPushRequest(c)
+	if request == nil {
+		return
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
-	if c.ShouldBindJSON(&request) != nil || !services.ValidSubscription(request.Subscription) {
+	if !services.ValidSubscription(request.Subscription) {
 		c.Status(http.StatusBadRequest)
 		return
 	}
 	userID := c.MustGet("userID").(uint)
-	// The session cookie may have changed in another tab during the permission prompt.
-	if request.ExpectedUserID != 0 && request.ExpectedUserID != userID {
-		c.Status(http.StatusConflict)
-		return
-	}
 	ok, err := services.SubscribePush(userID, request.Subscription)
 	if err != nil {
 		ServerError(c, err)
@@ -42,37 +56,25 @@ func SubscribePush(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-func pushEndpoint(c *gin.Context) string {
-	var request struct {
-		Endpoint string `json:"endpoint" binding:"required,max=2048"`
-	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
-	if c.ShouldBindJSON(&request) != nil {
-		c.Status(http.StatusBadRequest)
-		return ""
-	}
-	return request.Endpoint
-}
-
 func PushStatus(c *gin.Context) {
-	endpoint := pushEndpoint(c)
-	if endpoint == "" {
+	request := readPushRequest(c)
+	if request == nil {
 		return
 	}
-	enabled, err := services.PushEnabled(c.MustGet("userID").(uint), endpoint)
+	enabled, revoke, err := services.PushStatus(c.MustGet("userID").(uint), request.Subscription)
 	if err != nil {
 		ServerError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"enabled": enabled})
+	c.JSON(http.StatusOK, gin.H{"enabled": enabled, "revoke": revoke})
 }
 
 func UnsubscribePush(c *gin.Context) {
-	endpoint := pushEndpoint(c)
-	if endpoint == "" {
+	request := readPushRequest(c)
+	if request == nil {
 		return
 	}
-	if err := services.UnsubscribePush(c.MustGet("userID").(uint), endpoint); err != nil {
+	if err := services.UnsubscribePush(c.MustGet("userID").(uint), request.Endpoint); err != nil {
 		ServerError(c, err)
 		return
 	}
@@ -80,11 +82,11 @@ func UnsubscribePush(c *gin.Context) {
 }
 
 func TestPush(c *gin.Context) {
-	endpoint := pushEndpoint(c)
-	if endpoint == "" {
+	request := readPushRequest(c)
+	if request == nil {
 		return
 	}
-	err := services.SendTestPush(c.Request.Context(), c.MustGet("userID").(uint), endpoint)
+	err := services.SendTestPush(c.Request.Context(), c.MustGet("userID").(uint), request.Endpoint)
 	switch {
 	case err == nil:
 		c.Status(http.StatusNoContent)

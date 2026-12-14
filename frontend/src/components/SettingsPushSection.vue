@@ -14,12 +14,15 @@ const needsInstall = installOS === 'iOS' && !inAppWindow.value && !isTelegramWeb
 const denied = ref(supported && Notification.permission === 'denied')
 const worker = shallowRef<ServiceWorkerRegistration>()
 const description = computed(() => {
+    if (accountChanged.value) return t.value.pushAccountChanged
     if (needsInstall) return t.value.pushInstall
     if (denied.value) return t.value.pushBlocked
     return subscription.value ? t.value.pushEnabled : t.value.pushDescription
 })
 const subscription = shallowRef<PushSubscription | null>(null)
 const busy = ref(false)
+const accountChanged = ref(false)
+const reload = () => window.location.reload()
 const message = ref('')
 
 async function run(action: 'check' | 'enable' | 'disable' | 'test') {
@@ -42,6 +45,10 @@ async function run(action: 'check' | 'enable' | 'disable' | 'test') {
         }
     } catch (error) {
         const status = (error as { status?: number }).status
+        if (status === 412) {
+            accountChanged.value = true
+            return
+        }
         if (action === 'disable') {
             subscription.value = await checkPush().catch(() => null)
         }
@@ -73,7 +80,8 @@ onMounted(() => {
         </CardHeader>
         <CardContent v-if="!needsInstall && (!denied || subscription)" class="space-y-2">
             <div class="flex flex-wrap gap-2">
-                <Button v-if="!worker && !busy" variant="outline" @click="run('check')">{{ t.pushRetry }}</Button>
+                <Button v-if="accountChanged" variant="outline" @click="reload">{{ t.pushReload }}</Button>
+                <Button v-else-if="!worker && !busy" variant="outline" @click="run('check')">{{ t.pushRetry }}</Button>
                 <template v-else-if="subscription">
                     <Button
                         v-if="!denied"
