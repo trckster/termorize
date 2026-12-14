@@ -570,37 +570,50 @@ test('a subscription belonging to another account is revoked without subscribing
     await expect(page.getByRole('button', { name: 'Enable notifications' })).toBeEnabled()
 })
 
-test('sign-out allows a late subscription lookup to finish revoking the browser', async ({ page }) => {
-    await setup(page, true)
-    await page.addInitScript(() => {
-        Object.defineProperty(navigator, 'serviceWorker', {
-            value: {
-                getRegistration: async () => ({
-                    pushManager: {
-                        getSubscription: async () => {
-                            await new Promise((resolve) =>
-                                window.addEventListener('finish-lookup', resolve, { once: true })
-                            )
-                            return {
-                                endpoint: 'https://web.push.apple.com/slow',
-                                unsubscribe: async () => {
-                                    document.body.dataset.revoked = 'yes'
-                                },
-                            }
-                        },
-                    },
-                }),
-            },
+for (const switched of [false, true]) {
+    test(`late sign-out lookup ${switched ? 'preserves a new account' : 'revokes the signed-out subscription'}`, async ({
+        page,
+        context,
+    }) => {
+        await setup(page, true)
+        await mockSharedPush(page)
+        await page.addInitScript(() => {
+            const getRegistration = navigator.serviceWorker.getRegistration.bind(navigator.serviceWorker)
+            navigator.serviceWorker.getRegistration = async () => {
+                await new Promise((resolve) => window.addEventListener('finish-lookup', resolve, { once: true }))
+                return getRegistration()
+            }
         })
+        await page.route('**/api/push-subscriptions', (route) => {
+            expect(route.request().postDataJSON().expected_user_id).toBe(42)
+            return route.fulfill({ status: switched ? 412 : 401 })
+        })
+        await page.goto('/settings')
+        const signedOut = page.waitForResponse('**/api/logout', { timeout: 5000 })
+        await page.locator('header [aria-haspopup="menu"]').click()
+        await page.getByRole('menuitem', { name: 'Logout' }).click()
+        await signedOut
+        if (switched) {
+            const nextTab = await context.newPage()
+            await setup(nextTab, true, false, 43)
+            await mockSharedPush(nextTab)
+            await nextTab.route('**/api/settings', (route) =>
+                route.fulfill({ json: { languages: ['en', 'it'], push_public_key: 'AQID' } })
+            )
+            await nextTab.goto('/settings')
+            await nextTab.getByRole('button', { name: 'Enable notifications' }).click()
+            await expect(nextTab.getByRole('button', { name: 'Send test notification' })).toBeVisible()
+        } else {
+            await page.evaluate(() => localStorage.setItem('test-subscription', 'active'))
+        }
+        const checked = page.waitForResponse('**/api/push-subscriptions', { timeout: 5000 })
+        await page.evaluate(() => window.dispatchEvent(new Event('finish-lookup')))
+        await (await checked).finished()
+        await expect
+            .poll(() => page.evaluate(() => localStorage.getItem('test-subscription')))
+            .toBe(switched ? 'active' : null)
     })
-    await page.goto('/settings')
-    const signedOut = page.waitForRequest('**/api/logout', { timeout: 5000 })
-    await page.locator('header [aria-haspopup="menu"]').click()
-    await page.getByRole('menuitem', { name: 'Logout' }).click()
-    await signedOut
-    await page.evaluate(() => window.dispatchEvent(new Event('finish-lookup')))
-    await expect(page.locator('body')).toHaveAttribute('data-revoked', 'yes')
-})
+}
 
 test('sign-out cancels an opt-in while the browser is still asking for permission', async ({ page }) => {
     await setup(page, true)

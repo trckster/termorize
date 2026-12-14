@@ -63,24 +63,20 @@ export async function disconnectPushOnLogout() {
     // Limit how long logout waits, but let a slow lookup finish revoking this browser.
     if (!owner || !supportsPush()) return
     const known = owner.subscription
-    const lookup = currentSubscription().then((current) =>
-        current && current.endpoint !== known?.endpoint ? current : null
-    )
-    const cleanup = lookup.then((current) => {
-        if (current && !session) return deleteRegistration(current, owner.userID)
+    const cleanup = currentSubscription().then(async (current) => {
+        if (!current || current.endpoint === known?.endpoint || session) return
+        try {
+            await deleteRegistration(current, owner.userID)
+        } catch (error) {
+            // A late lookup can finish after the cookie was cleared (401) or replaced (412).
+            if ((error as { status?: number }).status !== 401) return
+        }
+        if (!session) await current.unsubscribe()
     })
     await Promise.race([
         Promise.allSettled([known && removeSubscription(known, owner.userID, true), cleanup]),
         new Promise<void>((resolve) => window.setTimeout(resolve, 1500)),
     ])
-    // Only successful logout confirms that an unfamiliar endpoint isn't in another account's session.
-    return () => {
-        void lookup
-            .then((current) => {
-                if (current && !session) return current.unsubscribe()
-            })
-            .catch(() => {})
-    }
 }
 
 // Never carry a previous account's opt-in into a new session.

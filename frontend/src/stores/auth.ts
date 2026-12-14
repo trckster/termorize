@@ -25,11 +25,10 @@ export const useAuthStore = defineStore('auth', () => {
 
     const logout = async () => {
         const signingOut = user.value?.id
-        const finishPushLogout = await disconnectPushOnLogout().catch(() => undefined)
+        await disconnectPushOnLogout().catch(() => {})
         try {
             await authApi.logout(signingOut)
             user.value = null
-            finishPushLogout?.()
             return true
         } catch (error) {
             if ((error as { status?: number }).status === 412) {
