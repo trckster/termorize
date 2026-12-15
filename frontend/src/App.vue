@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, watch } from 'vue'
+import { onMounted, onBeforeUnmount, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import ToastProvider from '@/components/ToastProvider.vue'
@@ -12,6 +12,7 @@ import { bindTelegramSettingsButton } from '@/lib/telegram'
 const { locale } = useI18n()
 const { syncSystemTheme } = useTheme()
 const router = useRouter()
+const pull = useTemplateRef('pull')
 const isDesignPreview = import.meta.env.DEV && import.meta.env.VITE_DESIGN_PREVIEW === '1'
 let unbindTelegramSettingsButton = () => {}
 
@@ -44,7 +45,11 @@ onBeforeUnmount(() => {
 <template>
     <ToastProvider>
         <TooltipProvider>
-            <div class="min-h-screen font-sans antialiased text-foreground">
+            <div
+                class="min-h-screen font-sans antialiased text-foreground"
+                :class="{ 'pull-screen': inAppWindow, 'pull-dragging': pull?.dragging }"
+                :style="pull && { '--pull-offset': pull.offset + 'px' }"
+            >
                 <div
                     v-if="isDesignPreview"
                     class="flex flex-wrap items-center justify-center gap-x-4 border-b border-border bg-secondary px-4 py-1 text-xs text-secondary-foreground"
@@ -56,7 +61,7 @@ onBeforeUnmount(() => {
                         >Preview settings</RouterLink
                     >
                 </div>
-                <PullToRefresh v-if="inAppWindow" :key="router.currentRoute.value.fullPath" />
+                <PullToRefresh v-if="inAppWindow" ref="pull" :key="router.currentRoute.value.fullPath" />
                 <router-view />
             </div>
         </TooltipProvider>
