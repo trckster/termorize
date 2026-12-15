@@ -12,7 +12,6 @@ let timer: number | undefined
 function cancel() {
     start = undefined
     distance.value = 0
-    document.removeEventListener('touchmove', move)
 }
 
 function begin(event: TouchEvent) {
@@ -20,14 +19,13 @@ function begin(event: TouchEvent) {
     if (refreshing.value || event.touches.length !== 1 || window.scrollY > 0 || event.defaultPrevented) return
     if (window.visualViewport && window.visualViewport.scale > 1) return
     if (!(event.target instanceof Element) || !event.target.closest('#app')) return
-    if (event.target.closest('input,textarea,select,[contenteditable],[role="dialog"],[draggable="true"]')) return
+    if (event.target.closest('[role="dialog"],[draggable="true"],.collection-drag-handle')) return
 
-    // Leave independently scrolling panels in control of their own gestures.
+    // Let the touched panel scroll back to the top before accepting a new pull.
     for (let el: Element | null = event.target; el && el !== document.body; el = el.parentElement) {
-        if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return
+        if (el.scrollTop > 0 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return
     }
     start = event.touches[0]
-    document.addEventListener('touchmove', move, { passive: false })
 }
 
 function move(event: TouchEvent) {
@@ -51,6 +49,8 @@ function end(event: TouchEvent) {
 
 onMounted(() => {
     document.addEventListener('touchstart', begin, { passive: true })
+    // The browser decides whether scrolling can be cancelled when the gesture starts.
+    document.addEventListener('touchmove', move, { passive: false })
     document.addEventListener('touchend', end)
     document.addEventListener('touchcancel', cancel)
 })
@@ -59,6 +59,7 @@ onBeforeUnmount(() => {
     cancel()
     window.clearTimeout(timer)
     document.removeEventListener('touchstart', begin)
+    document.removeEventListener('touchmove', move)
     document.removeEventListener('touchend', end)
     document.removeEventListener('touchcancel', cancel)
 })

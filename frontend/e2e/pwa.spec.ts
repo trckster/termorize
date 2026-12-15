@@ -325,6 +325,40 @@ test('admin shows mobile installs even without recent users and browser visits d
 test.describe('pull to refresh', () => {
     test.use({ hasTouch: true })
 
+    test('a gradual pull over a text area refreshes only at its upper edge', async ({ page }) => {
+        await setup(page, true)
+        await launchStandalone(page)
+        await page.goto('/translation')
+        const field = page.locator('#source-text')
+        await expect(field).toBeVisible()
+        await field.evaluate((el: HTMLTextAreaElement) => {
+            el.value = 'line\n'.repeat(100)
+            el.style.overflowY = 'auto'
+            el.scrollTop = 300
+        })
+        const session = await page.context().newCDPSession(page)
+        const indicator = page.locator('.pull-refresh-active')
+        const pull = async () => {
+            const box = (await field.boundingBox())!
+            for (const dy of [0, 12, 24, 42, 65]) {
+                await session.send('Input.dispatchTouchEvent', {
+                    type: dy ? 'touchMove' : 'touchStart',
+                    touchPoints: [{ x: box.x + 30, y: box.y + 15 + dy }],
+                })
+            }
+        }
+        await pull()
+        await expect(indicator).toHaveCSS('opacity', '0')
+        await session.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
+        await field.evaluate((el) => (el.scrollTop = 0))
+        await pull()
+        await expect(indicator).toHaveCSS('opacity', '1')
+        const navigation = page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame())
+        await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        await navigation
+        await expect(page).toHaveURL(/\/translation$/)
+    })
+
     test('standalone reloads only on release after a 50px pull at the top', async ({ page }) => {
         await setup(page, true)
         await launchStandalone(page)
