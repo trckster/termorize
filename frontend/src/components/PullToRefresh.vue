@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
-import { ArrowDown, LoaderCircle } from '@lucide/vue'
+import LoadingShape from '@/components/LoadingShape.vue'
+import { ArrowDown } from '@lucide/vue'
 
 const threshold = 50
 const distance = ref(0)
@@ -80,7 +81,7 @@ onBeforeUnmount(() => {
         :class="refreshing || distance >= threshold ? 'text-primary' : 'text-muted-foreground'"
         :style="{ opacity: refreshing ? 1 : Math.min(distance / threshold, 1) }"
     >
-        <LoaderCircle v-if="refreshing" class="size-6 motion-safe:animate-spin" />
+        <LoadingShape v-if="refreshing" class="size-6" />
         <ArrowDown
             v-else
             class="size-6 motion-safe:transition-transform"
