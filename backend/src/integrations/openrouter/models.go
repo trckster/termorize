@@ -16,6 +16,7 @@ import (
 type Model struct {
 	ID                  string   `json:"id"`
 	Name                string   `json:"name"`
+	Endpoints           []string `json:"endpoints"`
 	SupportedParameters []string `json:"supported_parameters"`
 	SupportedVoices     []string `json:"supported_voices"`
 	Architecture        struct {
@@ -80,6 +81,9 @@ func ValidateSettingModel(ctx context.Context, s models.AIUseCaseSetting) error 
 		}
 		if !slices.Contains(m.Architecture.InputModalities, "text") || !slices.Contains(m.Architecture.OutputModalities, d.Kind) {
 			return fmt.Errorf("%w: model is incompatible with this use case", ai.ErrInvalidSetting)
+		}
+		if !slices.Contains(m.Endpoints, d.Endpoint) {
+			return fmt.Errorf("%w: model does not support this task's API endpoint", ai.ErrInvalidSetting)
 		}
 		if d.Kind == "text" && !slices.Contains(m.SupportedParameters, "response_format") && !slices.Contains(m.SupportedParameters, "structured_outputs") {
 			return fmt.Errorf("%w: this use case requires JSON output support", ai.ErrInvalidSetting)

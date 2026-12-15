@@ -62,14 +62,13 @@ func (c *client) gapRequest(id ai.UseCase, prompt string, input any, temperature
 	if err != nil {
 		return err
 	}
-	payload, err := c.marshalRequest(id, chatRequest{
+	payload, err := c.marshalRequest(id, temperature, chatRequest{
 		Model: c.model,
 		Messages: []chatMessage{
 			{Role: "system", Content: prompt},
 			{Role: "user", Content: string(data)},
 		},
 		ResponseFormat: responseFormat{Type: "json_object"},
-		Temperature:    c.temperature(temperature),
 	})
 	if err != nil {
 		return err

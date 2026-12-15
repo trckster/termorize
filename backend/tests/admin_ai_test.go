@@ -39,6 +39,14 @@ func setupAICatalog(t *testing.T) {
 				model := openrouter.Model{ID: "test/" + kind + "-" + suffix, Name: kind + suffix, SupportedParameters: []string{"response_format", "reasoning"}, SupportedVoices: []string{"Voice"}}
 				model.Architecture.InputModalities = []string{"text"}
 				model.Architecture.OutputModalities = []string{kind}
+				switch kind {
+				case "text":
+					model.Endpoints = []string{"/api/v1/chat/completions"}
+				case "decisions":
+					model.Endpoints = []string{"/api/v1/decisions"}
+				case "speech":
+					model.Endpoints = []string{"/api/v1/audio/speech"}
+				}
 				result = append(result, model)
 			}
 		}

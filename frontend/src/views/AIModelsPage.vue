@@ -47,6 +47,7 @@ const reasoningSupported = computed(() =>
 const compatibleModels = computed(() =>
     models.value
         .filter((model) => {
+            if (!model.endpoints?.includes(current.value?.endpoint ?? '')) return false
             if (
                 !model.architecture.input_modalities.includes('text') ||
                 !model.architecture.output_modalities.includes(current.value?.kind ?? '')
@@ -161,6 +162,7 @@ async function runTest() {
     const id = selected.value
     const candidate = { ...draft.value }
     const sample = JSON.parse(JSON.stringify(testInput.value)) as AITestInput
+    sample.previous_sentences = sample.previous_sentences.filter((sentence) => sentence.trim() !== '')
     testing.value = true
     error.value = ''
     try {
@@ -256,7 +258,7 @@ onBeforeUnmount(() => {
                                     v-model="search"
                                     type="search"
                                     placeholder="Search name or provider"
-                                    class="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    class="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 font-normal placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             /></label>
                             <label class="block min-w-0 text-sm font-medium"
                                 >Candidate model<select
@@ -288,7 +290,7 @@ onBeforeUnmount(() => {
                             >Reasoning effort<select
                                 v-model="draft.reasoning"
                                 :disabled="!reasoningSupported"
-                                class="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                class="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 font-normal placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                                 <option value="">Model default</option>
                                 <option
@@ -310,7 +312,7 @@ onBeforeUnmount(() => {
                                     :required="selected !== 'speech_fallback'"
                                     maxlength="200"
                                     placeholder="Blank keeps built-in language voices"
-                                    class="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" /><datalist
+                                    class="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 font-normal placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" /><datalist
                                     id="ai-voices"
                                 >
                                     <option
@@ -322,7 +324,7 @@ onBeforeUnmount(() => {
                             <label class="block text-sm font-medium"
                                 >Provider audio format<select
                                     v-model="draft.response_format"
-                                    class="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    class="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 font-normal placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                     <option value="mp3">MP3</option>
                                     <option value="pcm">PCM (24 kHz, converted to MP3)</option>
@@ -377,7 +379,7 @@ onBeforeUnmount(() => {
                             <label v-if="selected !== 'collection_generation'" class="block text-sm font-medium"
                                 >Language<select
                                     v-model="testInput.language"
-                                    class="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    class="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 font-normal placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                     <option
                                         v-for="lang in languageSettings.languageOptions"
@@ -391,7 +393,7 @@ onBeforeUnmount(() => {
                             <label v-if="needsTargetLanguage" class="block text-sm font-medium"
                                 >Translation language<select
                                     v-model="testInput.translation_language"
-                                    class="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    class="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 font-normal placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                     <option
                                         v-for="lang in languageSettings.languageOptions"
@@ -407,7 +409,7 @@ onBeforeUnmount(() => {
                                     v-model="testInput.translation"
                                     required
                                     maxlength="2000"
-                                    class="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    class="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 font-normal placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             /></label>
                         </div>
                         <label v-if="selected === 'description_validation'" class="block text-sm font-medium"
@@ -430,9 +432,9 @@ onBeforeUnmount(() => {
                                     rows="2"
                                     class="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                     @input="
-                                        testInput.previous_sentences = ($event.target as HTMLTextAreaElement).value
-                                            .split('\n')
-                                            .filter(Boolean)
+                                        testInput.previous_sentences = (
+                                            $event.target as HTMLTextAreaElement
+                                        ).value.split('\n')
                                     "
                                 />
                             </label>
@@ -443,7 +445,7 @@ onBeforeUnmount(() => {
                                     v-model="testInput.sentence"
                                     required
                                     maxlength="2000"
-                                    class="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    class="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 font-normal placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             /></label>
                             <div class="grid gap-3 sm:grid-cols-3">
                                 <label
@@ -455,7 +457,7 @@ onBeforeUnmount(() => {
                                         v-model="testInput.distractors[index]"
                                         required
                                         maxlength="2000"
-                                        class="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                        class="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 font-normal placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 /></label>
                             </div>
                         </template>
@@ -483,10 +485,10 @@ onBeforeUnmount(() => {
                         <p class="text-sm tabular-nums text-muted-foreground">
                             {{ (run.duration_ms / 1000).toFixed(2) }} s<span v-if="run.provider">
                                 · {{ run.provider }}</span
-                            ><span v-if="run.usage?.prompt_tokens != null">
-                                · {{ run.usage.prompt_tokens }} input tokens</span
-                            ><span v-if="run.usage?.completion_tokens != null">
-                                · {{ run.usage.completion_tokens }} output tokens</span
+                            ><span v-if="(run.usage?.prompt_tokens ?? run.usage?.input_tokens) != null">
+                                · {{ run.usage?.prompt_tokens ?? run.usage?.input_tokens }} input tokens</span
+                            ><span v-if="(run.usage?.completion_tokens ?? run.usage?.output_tokens) != null">
+                                · {{ run.usage?.completion_tokens ?? run.usage?.output_tokens }} output tokens</span
                             ><span v-if="run.usage?.completion_tokens_details?.reasoning_tokens != null">
                                 ({{ run.usage.completion_tokens_details.reasoning_tokens }} reasoning)</span
                             ><span v-if="run.usage?.cost != null"> · ${{ run.usage.cost.toFixed(6) }}</span>

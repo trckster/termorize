@@ -28,7 +28,7 @@ func NewPreviewClient(ctx context.Context, s ai.Setting, trace *ai.Trace) Client
 		overrides: map[ai.UseCase]ai.Setting{ai.UseCase(s.UseCase): s}}
 }
 
-func (c *client) marshalRequest(id ai.UseCase, request chatRequest) ([]byte, error) {
+func (c *client) marshalRequest(id ai.UseCase, temperature float64, request chatRequest) ([]byte, error) {
 	s, ok := c.overrides[id]
 	if !ok && c.automatic {
 		var err error
@@ -40,11 +40,12 @@ func (c *client) marshalRequest(id ai.UseCase, request chatRequest) ([]byte, err
 	}
 	if ok {
 		request.Model = s.Model
-		if s.Custom {
-			request.Temperature = nil
-			if s.Reasoning != "" {
-				request.Reasoning = &reasoningOptions{Effort: s.Reasoning}
-			}
+	}
+	request.Temperature = samplingTemperature(request.Model, temperature)
+	if ok && s.Custom {
+		request.Temperature = nil
+		if s.Reasoning != "" {
+			request.Reasoning = &reasoningOptions{Effort: s.Reasoning}
 		}
 	}
 	return json.Marshal(request)

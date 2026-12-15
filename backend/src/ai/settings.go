@@ -32,17 +32,29 @@ const (
 var ErrInvalidSetting = errors.New("invalid AI setting")
 
 type Definition struct {
-	ID   UseCase `json:"id"`
-	Kind string  `json:"kind"`
+	ID       UseCase `json:"id"`
+	Kind     string  `json:"kind"`
+	Endpoint string  `json:"endpoint"`
 }
 
 func Definitions() []Definition {
-	return []Definition{
-		{DescriptionGeneration, "text"}, {DescriptionValidation, "text"},
-		{IdiomDescription, "text"}, {IdiomTranslation, "text"}, {CollectionGeneration, "text"},
-		{GapGeneration, "text"}, {GapValidation, "text"}, {Classification, "decisions"},
-		{Speech, "speech"}, {SpeechFallback, "speech"},
+	definitions := []Definition{
+		{ID: DescriptionGeneration, Kind: "text"}, {ID: DescriptionValidation, Kind: "text"},
+		{ID: IdiomDescription, Kind: "text"}, {ID: IdiomTranslation, Kind: "text"}, {ID: CollectionGeneration, Kind: "text"},
+		{ID: GapGeneration, Kind: "text"}, {ID: GapValidation, Kind: "text"}, {ID: Classification, Kind: "decisions"},
+		{ID: Speech, Kind: "speech"}, {ID: SpeechFallback, Kind: "speech"},
 	}
+	for i := range definitions {
+		switch definitions[i].Kind {
+		case "text":
+			definitions[i].Endpoint = "/api/v1/chat/completions"
+		case "decisions":
+			definitions[i].Endpoint = "/api/v1/decisions"
+		case "speech":
+			definitions[i].Endpoint = "/api/v1/audio/speech"
+		}
+	}
+	return definitions
 }
 
 func Lookup(id UseCase) (Definition, error) {

@@ -56,10 +56,9 @@ func (c *client) GenerateDescription(word, wordLanguage, translation, translatio
 			{Role: "user", Content: fmt.Sprintf("Describe the concept represented by %q in %s, whose translation is %q in %s.", word, wordLanguage, translation, translationLanguage)},
 		},
 		ResponseFormat: responseFormat{Type: "json_object"},
-		Temperature:    c.temperature(0.3),
 	}
 
-	payload, err := c.marshalRequest(ai.DescriptionGeneration, reqBody)
+	payload, err := c.marshalRequest(ai.DescriptionGeneration, 0.3, reqBody)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal openrouter request: %w", err)
 	}
@@ -100,9 +99,8 @@ func (c *client) DescriptionContainsAnswerForm(word, wordLanguage, description s
 			{Role: "user", Content: string(input)},
 		},
 		ResponseFormat: responseFormat{Type: "json_object"},
-		Temperature:    c.temperature(0),
 	}
-	payload, err := c.marshalRequest(ai.DescriptionValidation, reqBody)
+	payload, err := c.marshalRequest(ai.DescriptionValidation, 0, reqBody)
 	if err != nil {
 		return false, fmt.Errorf("failed to marshal openrouter request: %w", err)
 	}
@@ -153,11 +151,11 @@ var NewClientWithModel = func(model string) Client {
 }
 
 // Omit sampling parameters for Sol reasoning; Gemini 3 recommends temperature 1.
-func (c *client) temperature(value float64) *float64 {
-	if c.model == "openai/gpt-6-sol" {
+func samplingTemperature(model string, value float64) *float64 {
+	if model == "openai/gpt-6-sol" {
 		return nil
 	}
-	if c.model == "google/gemini-3.1-pro-preview" {
+	if model == "google/gemini-3.1-pro-preview" {
 		value = 1
 	}
 	return &value
@@ -212,10 +210,9 @@ func (c *client) GenerateCollection(prompt string, allowedLanguages []string) (*
 			{Role: "user", Content: prompt},
 		},
 		ResponseFormat: responseFormat{Type: "json_object"},
-		Temperature:    c.temperature(0.3),
 	}
 
-	payload, err := c.marshalRequest(ai.CollectionGeneration, reqBody)
+	payload, err := c.marshalRequest(ai.CollectionGeneration, 0.3, reqBody)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal openrouter request: %w", err)
 	}

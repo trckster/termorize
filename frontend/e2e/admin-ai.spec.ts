@@ -18,7 +18,16 @@ test('admin tests an unsaved candidate, compares results, and saves only the sel
         },
     }
     const kinds: Record<string, string> = { classification: 'decisions', speech: 'speech', speech_fallback: 'speech' }
-    const cases = Object.keys(aiUseCases).map((id) => ({ id, kind: kinds[id] ?? 'text' }))
+    const endpoints: Record<string, string> = {
+        text: '/api/v1/chat/completions',
+        speech: '/api/v1/audio/speech',
+        decisions: '/api/v1/decisions',
+    }
+    const cases = Object.keys(aiUseCases).map((id) => ({
+        id,
+        kind: kinds[id] ?? 'text',
+        endpoint: endpoints[kinds[id] ?? 'text'],
+    }))
     const settings = cases.map((item) => ({
         use_case: item.id,
         model: `test/${item.kind}-one`,
@@ -34,14 +43,18 @@ test('admin tests an unsaved candidate, compares results, and saves only the sel
             id: `test/${kind}-${suffix}`,
             name: `${kind} ${suffix}`,
             architecture: { input_modalities: ['text'], output_modalities: [kind] },
+            endpoints: [endpoints[kind]],
             supported_parameters: kind === 'text' ? ['response_format', 'reasoning'] : [],
             supported_voices: kind === 'speech' ? ['Voice'] : null,
             pricing: { prompt: '0.000001', completion: '0.000005' },
         }))
     )
+    catalog.push({ ...catalog[0], id: 'test/batch-only', name: 'Batch only', endpoints: ['/api/v1/batches'] })
     const writes: { path: string; body: Record<string, unknown> }[] = []
-    const tests: { setting: { model: string; reasoning: string }; input: { language: string; description: string } }[] =
-        []
+    const tests: {
+        setting: { model: string; reasoning: string }
+        input: { language: string; description: string; previous_sentences: string[] }
+    }[] = []
     let failTest = false
     await page.route('https://telegram.org/js/telegram-web-app.js', (route) => route.fulfill({ body: '' }))
     await page.route('/api/**', (route) => {
@@ -62,12 +75,14 @@ test('admin tests an unsaved candidate, compares results, and saves only the sel
                         model: body.setting.model,
                         messages: [{ role: 'system', content: 'Production prompt from backend' }],
                     },
-                    usage: {
-                        prompt_tokens: 100,
-                        completion_tokens: 20,
-                        completion_tokens_details: { reasoning_tokens: 5 },
-                        cost: 0.0002,
-                    },
+                    usage: path.endsWith('/classification')
+                        ? { input_tokens: 51, output_tokens: 7, cost: 0.000003 }
+                        : {
+                              prompt_tokens: 100,
+                              completion_tokens: 20,
+                              completion_tokens_details: { reasoning_tokens: 5 },
+                              cost: 0.0002,
+                          },
                     ...(failTest
                         ? { error: 'Provider rejected this reasoning effort.' }
                         : { output: { description: 'Descrive qualcosa che non soddisfa le aspettative.' } }),
@@ -87,6 +102,7 @@ test('admin tests an unsaved candidate, compares results, and saves only the sel
     await page.goto('/admin/ai')
     await expect(page.getByRole('heading', { name: 'AI models', exact: true })).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'AI tasks' }).getByRole('button')).toHaveCount(10)
+    await expect(page.getByLabel('Candidate model').getByRole('option', { name: 'Batch only' })).toHaveCount(0)
     await page.getByLabel('Candidate model').selectOption('test/text-two')
     await page.getByLabel('Reasoning effort').selectOption('low')
     expect(tests).toHaveLength(0)
@@ -114,11 +130,29 @@ test('admin tests an unsaved candidate, compares results, and saves only the sel
     expect(writes).toHaveLength(1)
     expect(writes[0].path).toBe('/api/admin/ai/settings/description_generation')
     expect(settings.find((s) => s.use_case === 'description_validation')?.model).toBe('test/text-one')
-    await page.screenshot({ path: testInfo.outputPath('admin-ai-desktop.png'), fullPage: true })
+    await page.getByRole('button', { name: 'Gap exercises', exact: true }).click()
+    const previousSentences = page.getByLabel('Previous sentences (one per line, up to 10)')
+    await previousSentences.fill('First sentence.')
+    await previousSentences.press('End')
+    await previousSentences.press('Enter')
+    await previousSentences.pressSequentially('Second sentence.')
+    await previousSentences.press('Enter')
+    await expect(previousSentences).toHaveValue('First sentence.\nSecond sentence.\n')
+    await page.getByRole('button', { name: 'Run paid test' }).click()
+    await expect(page.getByRole('region', { name: 'Test results' }).getByRole('article')).toHaveCount(1)
+    expect(tests.at(-1)?.input.previous_sentences).toEqual(['First sentence.', 'Second sentence.'])
+    await page.getByRole('button', { name: 'Word categories', exact: true }).click()
+    await page.getByRole('button', { name: 'Run paid test' }).click()
+    await expect(page.getByRole('region', { name: 'Test results' })).toContainText('51 input tokens')
+    await expect(page.getByRole('region', { name: 'Test results' })).toContainText('7 output tokens')
+    await page.getByRole('button', { name: 'Word clues', exact: true }).click()
+    await page.mouse.move(0, 0)
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.screenshot({ path: testInfo.outputPath('admin-ai-desktop.png'), fullPage: true, animations: 'disabled' })
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(page.getByLabel('Candidate model')).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
-    await page.screenshot({ path: testInfo.outputPath('admin-ai-mobile.png'), fullPage: true })
+    await page.screenshot({ path: testInfo.outputPath('admin-ai-mobile.png'), fullPage: true, animations: 'disabled' })
     await page.reload()
     await expect(page.getByLabel('Candidate model')).toHaveValue('test/text-two')
     await expect(page.getByLabel('Reasoning effort')).toHaveValue('low')

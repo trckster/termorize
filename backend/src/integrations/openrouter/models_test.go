@@ -28,6 +28,7 @@ func TestModelCompatibilityRejectsUnsupportedJSONAndReasoning(t *testing.T) {
 			ListModels = func(context.Context) ([]Model, error) {
 				m := Model{ID: "test/model", SupportedParameters: tc.parameters}
 				m.Architecture.InputModalities, m.Architecture.OutputModalities = []string{"text"}, []string{"text"}
+				m.Endpoints = []string{"/api/v1/chat/completions"}
 				return []Model{m}, nil
 			}
 			err := ValidateSettingModel(context.Background(), models.AIUseCaseSetting{UseCase: string(ai.DescriptionGeneration), Model: "test/model", Reasoning: tc.reasoning})
@@ -38,6 +39,12 @@ func TestModelCompatibilityRejectsUnsupportedJSONAndReasoning(t *testing.T) {
 			}
 		})
 	}
+	ListModels = func(context.Context) ([]Model, error) {
+		m := Model{ID: "test/batch-only", SupportedParameters: []string{"response_format"}, Endpoints: []string{"/api/v1/batches"}}
+		m.Architecture.InputModalities, m.Architecture.OutputModalities = []string{"text"}, []string{"text"}
+		return []Model{m}, nil
+	}
+	require.ErrorIs(t, ValidateSettingModel(context.Background(), models.AIUseCaseSetting{UseCase: string(ai.DescriptionGeneration), Model: "test/batch-only"}), ai.ErrInvalidSetting)
 	ListModels = func(context.Context) ([]Model, error) { return nil, errors.New("catalog unavailable") }
 	require.EqualError(t, ValidateSettingModel(context.Background(), ai.Default(ai.DescriptionGeneration).AIUseCaseSetting), "catalog unavailable")
 }

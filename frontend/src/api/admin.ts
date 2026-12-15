@@ -13,10 +13,11 @@ export type AISetting = {
     custom: boolean
     updated_at: string
 }
-export type AIUseCase = { id: string; kind: 'text' | 'decisions' | 'speech' }
+export type AIUseCase = { id: string; kind: 'text' | 'decisions' | 'speech'; endpoint: string }
 export type AIModel = {
     id: string
     name: string
+    endpoints: string[] | null
     architecture: { input_modalities: string[]; output_modalities: string[] }
     supported_parameters: string[] | null
     supported_voices: string[] | null
@@ -44,6 +45,8 @@ export type AITestResult = {
     usage?: {
         prompt_tokens?: number
         completion_tokens?: number
+        input_tokens?: number
+        output_tokens?: number
         completion_tokens_details?: { reasoning_tokens?: number }
         cost?: number
     }
