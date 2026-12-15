@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import LoadingShape from '@/components/LoadingShape.vue'
-import { onMounted, onBeforeUnmount, ref } from 'vue'
-import { ArrowDown } from '@lucide/vue'
+import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { ArrowDown, LoaderCircle } from '@lucide/vue'
 
 const threshold = 50
 const distance = ref(0)
 const refreshing = ref(false)
+const dragging = computed(() => distance.value > 0)
+const offset = computed(() => {
+    if (refreshing.value) return threshold
+    if (distance.value <= threshold) return distance.value
+    // Add resistance after the release cue, limiting the gap to 90px.
+    return threshold + 40 * (1 - Math.exp((threshold - distance.value) / 60))
+})
+defineExpose({ dragging, offset })
+
 let start: Touch | undefined
 let timer: number | undefined
 
@@ -68,21 +76,52 @@ onBeforeUnmount(() => {
 <template>
     <div
         aria-hidden="true"
-        class="pull-refresh-active pointer-events-none fixed left-1/2 z-50 grid size-10 -translate-x-1/2 place-items-center rounded-full border bg-background shadow-md transition-opacity"
+        class="pull-refresh-active pointer-events-none fixed inset-x-0 z-50 grid place-items-center overflow-hidden bg-secondary"
         :class="refreshing || distance >= threshold ? 'text-primary' : 'text-muted-foreground'"
-        :style="{
-            top: 'calc(env(safe-area-inset-top) + 10px)',
-            opacity: refreshing ? 1 : Math.min(distance / threshold, 1),
-            translate: '0 ' + (refreshing ? 0 : Math.min(distance - threshold, 0)) + 'px',
-        }"
+        :style="{ opacity: refreshing ? 1 : Math.min(distance / threshold, 1) }"
     >
-        <LoadingShape v-if="refreshing" class="size-5" />
-        <ArrowDown v-else class="size-5 transition-transform" :class="{ 'rotate-180': distance >= threshold }" />
+        <LoaderCircle v-if="refreshing" class="size-6 motion-safe:animate-spin" />
+        <ArrowDown
+            v-else
+            class="size-6 motion-safe:transition-transform"
+            :class="{ 'rotate-180': distance >= threshold }"
+        />
     </div>
 </template>
 
 <style>
 html:has(.pull-refresh-active) {
     overscroll-behavior-y: none;
+}
+
+/* A transform on the shell would anchor fixed controls to the full document. */
+.pull-screen {
+    position: relative;
+    top: var(--pull-offset, 0px);
+}
+
+.pull-screen .fixed:not(.pull-refresh-active) {
+    translate: 0 var(--pull-offset, 0px);
+}
+
+.pull-refresh-active {
+    top: env(safe-area-inset-top);
+    height: var(--pull-offset, 0px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .pull-screen:not(.pull-dragging) {
+        transition: top 240ms ease-out;
+    }
+
+    .pull-screen:not(.pull-dragging) .fixed:not(.pull-refresh-active) {
+        transition: translate 240ms ease-out;
+    }
+
+    .pull-screen:not(.pull-dragging) .pull-refresh-active {
+        transition:
+            height 240ms ease-out,
+            opacity 240ms ease-out;
+    }
 }
 </style>
