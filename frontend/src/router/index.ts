@@ -105,6 +105,11 @@ const router = createRouter({
                     children: [
                         { path: '', redirect: '/admin/users' },
                         {
+                            path: 'ai',
+                            name: 'admin-ai',
+                            component: () => import('@/views/AIModelsPage.vue'),
+                        },
+                        {
                             path: 'categorization',
                             name: 'categorization',
                             component: () => import('@/views/CategorizationPage.vue'),

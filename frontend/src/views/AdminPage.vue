@@ -29,6 +29,7 @@ watch(
                         { path: '/admin/descriptions', label: t.navDescriptions },
                         { path: '/admin/dictionaries', label: t.navDictionaries },
                         { path: '/admin/categorization', label: t.navCategorization },
+                        { path: '/admin/ai', label: 'AI models' },
                     ]"
                     :key="tab.path"
                     :to="tab.path"

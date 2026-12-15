@@ -9,7 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"termorize/src/config"
+	"termorize/src/ai"
 	"termorize/src/data/db"
 	"termorize/src/enums"
 	"termorize/src/integrations/openrouter"
@@ -140,12 +140,16 @@ func nextWordGap(tx *gorm.DB, userID uint, word, translation *models.Word) (*mod
 	if gap, err := load(); err != nil || gap != nil {
 		return gap, err
 	}
-	generated, err := generateValidatedGap(word, translation, openrouter.NewClient(), examples, seen)
+	client, setting, err := openrouter.ClientFor(ai.GapGeneration)
+	if err != nil {
+		return nil, err
+	}
+	generated, err := generateValidatedGap(word, translation, client, examples, seen)
 	if err != nil {
 		return nil, err
 	}
 	gap := &models.WordGap{
-		WordID: word.ID, TranslationWordID: translation.ID, Model: config.GetOpenRouterModel(),
+		WordID: word.ID, TranslationWordID: translation.ID, Model: setting.Model,
 		Sentence: generated.Sentence, Distractors: generated.Distractors,
 	}
 	return gap, tx.Create(gap).Error

@@ -1,9 +1,10 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"termorize/src/config"
+	"termorize/src/ai"
 	"termorize/src/data/db"
 	"termorize/src/integrations/openrouter"
 	"termorize/src/logger"
@@ -77,15 +78,12 @@ func GetOrCreateWordPronunciation(wordID uuid.UUID) (*models.WordPronunciation, 
 
 func generateWordPronunciation(word models.Word) (*generatedWordPronunciation, error) {
 	var generationErrors []error
-	for _, speechConfig := range config.GetOpenRouterTTSConfigs(string(word.Language)) {
-		input := word.Word
-		if speechConfig.LanguagePrompt {
-			input = fmt.Sprintf(
-				"Synthesize speech in %s. Speak only the transcript exactly as written.\nTranscript: %q",
-				word.Language.DisplayName(),
-				word.Word,
-			)
-		}
+	configs, err := ai.SpeechConfigs(context.Background(), string(word.Language))
+	if err != nil {
+		return nil, err
+	}
+	for _, speechConfig := range configs {
+		input := openrouter.SpeechInput(word.Word, word.Language.DisplayName(), speechConfig.LanguagePrompt)
 		audio, err := openrouter.NewSpeechClient(
 			speechConfig.Model,
 			speechConfig.Voice,
@@ -115,7 +113,11 @@ func generateWordPronunciation(word models.Word) (*generatedWordPronunciation, e
 }
 
 func FindConfiguredWordPronunciationMetadata(wordID uuid.UUID, language string) (*models.WordPronunciation, error) {
-	for _, speechConfig := range config.GetOpenRouterTTSConfigs(language) {
+	configs, err := ai.SpeechConfigs(context.Background(), language)
+	if err != nil {
+		return nil, err
+	}
+	for _, speechConfig := range configs {
 		pronunciation, err := FindWordPronunciationMetadata(wordID, speechConfig.Model, speechConfig.Voice)
 		if err != nil {
 			return nil, err

@@ -10,6 +10,11 @@ import (
 )
 
 func defineProtectedRoutes(group *gin.RouterGroup) {
+	group.GET("/admin/ai/settings", controllers.GetAdminAISettings)
+	group.GET("/admin/ai/models", controllers.GetAdminAIModels)
+	group.PUT("/admin/ai/settings/:useCase", controllers.SaveAdminAISetting)
+	group.DELETE("/admin/ai/settings/:useCase", controllers.ResetAdminAISetting)
+	group.POST("/admin/ai/test/:useCase", controllers.TestAdminAIUseCase)
 	group.GET("/admin/categorization/unknown", controllers.GetAdminUnknownWords)
 	group.GET("/admin/categorization/mismatches", controllers.GetAdminMismatchedVocabulary)
 	group.GET("/admin/categorization/words", controllers.GetAdminCategoryWords)

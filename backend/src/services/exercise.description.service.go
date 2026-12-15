@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"termorize/src/config"
+	"termorize/src/ai"
 	"termorize/src/data/db"
 	"termorize/src/enums"
 	"termorize/src/integrations/openrouter"
@@ -268,7 +268,6 @@ func ReplacePendingDescriptionExercise(exerciseID uuid.UUID, excludeDescription 
 }
 
 func GetOrCreateWordDescription(wordID, translationWordID uuid.UUID) (*models.WordDescription, error) {
-	model := config.GetOpenRouterModel()
 	var cached models.WordDescription
 	err := descriptionCacheQuery(db.DB, wordID, translationWordID).Take(&cached).Error
 	if err == nil {
@@ -302,7 +301,11 @@ func GetOrCreateWordDescription(wordID, translationWordID uuid.UUID) (*models.Wo
 			return err
 		}
 
-		generatedText, err := generateValidatedDescription(word, translation, openrouter.NewClient())
+		client, setting, err := openrouter.ClientFor(ai.DescriptionGeneration)
+		if err != nil {
+			return err
+		}
+		generatedText, err := generateValidatedDescription(word, translation, client)
 		if err != nil {
 			return err
 		}
@@ -310,7 +313,7 @@ func GetOrCreateWordDescription(wordID, translationWordID uuid.UUID) (*models.Wo
 		created := models.WordDescription{
 			WordID:            word.ID,
 			TranslationWordID: &translationWordID,
-			Model:             model,
+			Model:             setting.Model,
 			Description:       generatedText,
 		}
 		if err := tx.Create(&created).Error; err != nil {

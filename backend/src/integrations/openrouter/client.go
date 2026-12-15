@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"termorize/src/ai"
 	"termorize/src/config"
 	"time"
 )
@@ -58,7 +59,7 @@ func (c *client) GenerateDescription(word, wordLanguage, translation, translatio
 		Temperature:    c.temperature(0.3),
 	}
 
-	payload, err := json.Marshal(reqBody)
+	payload, err := c.marshalRequest(ai.DescriptionGeneration, reqBody)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal openrouter request: %w", err)
 	}
@@ -101,7 +102,7 @@ func (c *client) DescriptionContainsAnswerForm(word, wordLanguage, description s
 		ResponseFormat: responseFormat{Type: "json_object"},
 		Temperature:    c.temperature(0),
 	}
-	payload, err := json.Marshal(reqBody)
+	payload, err := c.marshalRequest(ai.DescriptionValidation, reqBody)
 	if err != nil {
 		return false, fmt.Errorf("failed to marshal openrouter request: %w", err)
 	}
@@ -122,22 +123,33 @@ func (c *client) DescriptionContainsAnswerForm(word, wordLanguage, description s
 }
 
 type client struct {
-	apiKey string
-	model  string
-	http   *http.Client
+	automatic bool
+	overrides map[ai.UseCase]ai.Setting
+	ctx       context.Context
+	trace     *ai.Trace
+	apiKey    string
+	model     string
+	http      *http.Client
 }
 
 var NewClient = func() Client {
 	return &client{
-		apiKey: config.GetOpenRouterApiKey(),
-		model:  config.GetOpenRouterModel(),
-		http:   &http.Client{Timeout: 60 * time.Second},
+		automatic: true,
+		apiKey:    config.GetOpenRouterApiKey(),
+		model:     config.GetOpenRouterModel(),
+		http:      &http.Client{Timeout: 60 * time.Second},
 	}
 }
 
-// NewClientWithModel selects a model for an explicit admin regeneration only.
 var NewClientWithModel = func(model string) Client {
-	return &client{apiKey: config.GetOpenRouterApiKey(), model: model, http: &http.Client{Timeout: 60 * time.Second}}
+	c := &client{apiKey: config.GetOpenRouterApiKey(), model: model, automatic: true, http: &http.Client{Timeout: 60 * time.Second}}
+	c.overrides = make(map[ai.UseCase]ai.Setting)
+	for _, id := range []ai.UseCase{ai.DescriptionGeneration, ai.IdiomDescription} {
+		s := ai.Default(id)
+		s.Model = model
+		c.overrides[id] = s
+	}
+	return c
 }
 
 // Omit sampling parameters for Sol reasoning; Gemini 3 recommends temperature 1.
@@ -161,14 +173,22 @@ type responseFormat struct {
 }
 
 type chatRequest struct {
-	Model          string         `json:"model"`
-	Messages       []chatMessage  `json:"messages"`
-	ResponseFormat responseFormat `json:"response_format"`
-	Temperature    *float64       `json:"temperature,omitempty"`
+	Model          string            `json:"model"`
+	Messages       []chatMessage     `json:"messages"`
+	ResponseFormat responseFormat    `json:"response_format"`
+	Temperature    *float64          `json:"temperature,omitempty"`
+	Reasoning      *reasoningOptions `json:"reasoning,omitempty"`
+}
+
+type reasoningOptions struct {
+	Effort string `json:"effort"`
 }
 
 type chatResponse struct {
-	Choices []struct {
+	Usage    json.RawMessage `json:"usage"`
+	Model    string          `json:"model"`
+	Provider string          `json:"provider"`
+	Choices  []struct {
 		Message struct {
 			Content string `json:"content"`
 		} `json:"message"`
@@ -195,7 +215,7 @@ func (c *client) GenerateCollection(prompt string, allowedLanguages []string) (*
 		Temperature:    c.temperature(0.3),
 	}
 
-	payload, err := json.Marshal(reqBody)
+	payload, err := c.marshalRequest(ai.CollectionGeneration, reqBody)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal openrouter request: %w", err)
 	}
@@ -213,10 +233,17 @@ func (c *client) GenerateCollection(prompt string, allowedLanguages []string) (*
 }
 
 func (c *client) doRequest(payload []byte) (string, error) {
-	return c.doRequestWithContext(context.Background(), payload)
+	return c.doRequestWithContext(c.context(), payload)
 }
 
 func (c *client) doRequestWithContext(ctx context.Context, payload []byte) (string, error) {
+	if c.trace != nil {
+		c.trace.Request = append(json.RawMessage(nil), payload...)
+		var request chatRequest
+		if json.Unmarshal(payload, &request) == nil {
+			c.trace.Model = request.Model
+		}
+	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, bytes.NewReader(payload))
 	if err != nil {
 		return "", fmt.Errorf("failed to build openrouter request: %w", err)
@@ -247,6 +274,12 @@ func (c *client) doRequestWithContext(ctx context.Context, payload []byte) (stri
 		return "", fmt.Errorf("failed to decode openrouter response: %w", err)
 	}
 
+	if c.trace != nil {
+		c.trace.Usage, c.trace.Provider = parsed.Usage, parsed.Provider
+		if parsed.Model != "" {
+			c.trace.Model = parsed.Model
+		}
+	}
 	if parsed.Error != nil {
 		return "", fmt.Errorf("openrouter error: %s", parsed.Error.Message)
 	}

@@ -30,6 +30,14 @@ Termorize needs an internet connection. If launch fails offline, reconnect and t
 - **Custom appearance** — Choose nine green, orange, and purple palettes, light or dark mode, and app languages.
 - **Browser extension** — Translate selected text on ordinary web pages with `Alt+T`, then edit or save it. A context-menu fallback handles embedded cross-origin frames. On Google Translate, save the current pair with `Ctrl+S` or review it first with `Ctrl+E`. See [installation instructions](browser-extension/README.md).
 
+## AI model settings
+
+In a browser, administrators can open **Admin → AI models** to choose separate models for word clues, clue checks, idiom meanings and translations, vocabulary collections, gap exercises and their checks, word categorization, and primary and backup pronunciation. Saved settings are shared by the API and background jobs and apply to new AI requests. Existing cached content is retained. Restoring a built-in default removes only that task’s override.
+
+The model list comes from OpenRouter and is filtered for the task’s API and JSON capabilities. Text models can use an optional reasoning effort; supported levels depend on the provider. Saved candidates use model sampling defaults, with no added output token limit. Speech settings include voice, response format, and the language instruction; a blank backup voice preserves the built-in per-language voices only with the original backup model.
+
+**Run paid test** makes one request with the candidate settings and the same production prompt. It does not save settings or generated content. Test results show the output or playable audio, elapsed time, the request, and usage/cost when reported. Up to five results per task remain in the page for comparison. Generation and validation are separate tasks, so a generation test does not run the validator or Google language detection. Ordinary translations and language detection continue to use Google Translate.
+
 ## Web Push setup
 
 Web Push is optional. Leave `VAPID_PRIVATE_KEY` empty to keep notification controls hidden. To enable them, generate a P-256 key once in a trusted environment and save it as a backend secret.
