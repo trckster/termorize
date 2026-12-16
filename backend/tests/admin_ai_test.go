@@ -152,6 +152,7 @@ func TestAdminAIRejectsInvalidSettingsAndInputsBeforeCallingProvider(t *testing.
 		{"description_generation", models.AIUseCaseSetting{Model: "test/text-one", Reasoning: "invalid"}},
 		{"classification", models.AIUseCaseSetting{Model: "test/text-one"}},
 		{"speech", models.AIUseCaseSetting{Model: "test/speech-one", ResponseFormat: "wav", Voice: "Voice"}},
+		{"speech", models.AIUseCaseSetting{Model: "test/speech-one", ResponseFormat: "pcm", Voice: "Voice"}},
 		{"speech", models.AIUseCaseSetting{Model: "test/speech-one", ResponseFormat: "mp3"}},
 	} {
 		testkit.RequireStatus(t, testkit.AuthedRequest(t, admin, "PUT", "/api/admin/ai/settings/"+tc.id, tc.setting), http.StatusBadRequest)

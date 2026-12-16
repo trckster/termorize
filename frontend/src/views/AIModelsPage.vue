@@ -327,7 +327,9 @@ onBeforeUnmount(() => {
                                     class="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 font-normal placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                     <option value="mp3">MP3</option>
-                                    <option value="pcm">PCM (24 kHz, converted to MP3)</option>
+                                    <option v-if="current.pcm_models?.includes(draft.model)" value="pcm">
+                                        PCM (24 kHz, converted to MP3)
+                                    </option>
                                 </select></label
                             >
                             <label class="flex items-center gap-2 text-sm sm:col-span-2"

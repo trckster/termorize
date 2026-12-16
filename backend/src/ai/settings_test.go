@@ -19,4 +19,7 @@ func TestBuiltInSpeechSettingsPreserveEveryLanguageVoice(t *testing.T) {
 	setting.Voice = "Chosen voice"
 	require.NoError(t, Validate(setting.AIUseCaseSetting))
 	require.Equal(t, "Chosen voice", SpeechConfig(setting, "it").Voice)
+	setting.ResponseFormat = "pcm"
+	require.ErrorIs(t, Validate(setting.AIUseCaseSetting), ErrInvalidSetting)
+	require.NoError(t, Validate(Default(Speech).AIUseCaseSetting))
 }

@@ -13,7 +13,7 @@ export type AISetting = {
     custom: boolean
     updated_at: string
 }
-export type AIUseCase = { id: string; kind: 'text' | 'decisions' | 'speech'; endpoint: string }
+export type AIUseCase = { id: string; kind: 'text' | 'decisions' | 'speech'; endpoint: string; pcm_models?: string[] }
 export type AIModel = {
     id: string
     name: string

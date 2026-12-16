@@ -27,6 +27,7 @@ test('admin tests an unsaved candidate, compares results, and saves only the sel
         id,
         kind: kinds[id] ?? 'text',
         endpoint: endpoints[kinds[id] ?? 'text'],
+        pcm_models: kinds[id] === 'speech' ? ['test/speech-one'] : undefined,
     }))
     const settings = cases.map((item) => ({
         use_case: item.id,
@@ -145,6 +146,12 @@ test('admin tests an unsaved candidate, compares results, and saves only the sel
     await page.getByRole('button', { name: 'Run paid test' }).click()
     await expect(page.getByRole('region', { name: 'Test results' })).toContainText('51 input tokens')
     await expect(page.getByRole('region', { name: 'Test results' })).toContainText('7 output tokens')
+    await page.getByRole('button', { name: 'Pronunciation', exact: true }).click()
+    await expect(page.getByLabel('Provider audio format').getByRole('option', { name: /PCM/ })).toHaveCount(1)
+    await page.getByLabel('Candidate model').selectOption('test/speech-two')
+    await expect(page.getByLabel('Provider audio format').getByRole('option', { name: /PCM/ })).toHaveCount(0)
+    await expect(page.getByLabel('Provider audio format')).toHaveValue('mp3')
+    await page.getByLabel('Candidate model').selectOption('test/speech-one')
     await page.getByRole('button', { name: 'Word clues', exact: true }).click()
     await page.mouse.move(0, 0)
     await page.evaluate(() => window.scrollTo(0, 0))

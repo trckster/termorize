@@ -32,9 +32,10 @@ const (
 var ErrInvalidSetting = errors.New("invalid AI setting")
 
 type Definition struct {
-	ID       UseCase `json:"id"`
-	Kind     string  `json:"kind"`
-	Endpoint string  `json:"endpoint"`
+	ID        UseCase  `json:"id"`
+	Kind      string   `json:"kind"`
+	Endpoint  string   `json:"endpoint"`
+	PCMModels []string `json:"pcm_models,omitempty"`
 }
 
 func Definitions() []Definition {
@@ -52,6 +53,7 @@ func Definitions() []Definition {
 			definitions[i].Endpoint = "/api/v1/decisions"
 		case "speech":
 			definitions[i].Endpoint = "/api/v1/audio/speech"
+			definitions[i].PCMModels = []string{config.GetOpenRouterTTSModel()}
 		}
 	}
 	return definitions
@@ -134,6 +136,9 @@ func Validate(s models.AIUseCaseSetting) error {
 	if d.Kind == "speech" {
 		if s.Reasoning != "" || (s.ResponseFormat != "pcm" && s.ResponseFormat != "mp3") || len(s.Voice) > 200 || strings.ContainsAny(s.Voice, "\r\n\x00") {
 			return fmt.Errorf("%w: invalid speech options", ErrInvalidSetting)
+		}
+		if s.ResponseFormat == "pcm" && s.Model != config.GetOpenRouterTTSModel() {
+			return fmt.Errorf("%w: PCM conversion requires the built-in 24 kHz Gemini TTS model; use MP3 for other models", ErrInvalidSetting)
 		}
 		if strings.TrimSpace(s.Voice) == "" && !(UseCase(s.UseCase) == SpeechFallback && s.Model == Default(SpeechFallback).Model) {
 			return fmt.Errorf("%w: a voice is required for this model", ErrInvalidSetting)
