@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"strings"
+	"termorize/src/ai"
 	"termorize/src/config"
 	"termorize/src/data/db"
 	"termorize/src/enums"
@@ -789,7 +790,11 @@ func GenerateCollection(userID uint, prompt string) (*CollectionDetail, error) {
 		return nil, err
 	}
 
-	generated, err := openrouter.NewClient().GenerateCollection(prompt, enums.AllLanguages())
+	client, setting, err := openrouter.ClientFor(ai.CollectionGeneration)
+	if err != nil {
+		return nil, err
+	}
+	generated, err := client.GenerateCollection(prompt, enums.AllLanguages())
 	if err != nil {
 		if errors.Is(err, openrouter.ErrNotConfigured) {
 			return nil, ErrAIGenerationUnavailable
@@ -798,7 +803,7 @@ func GenerateCollection(userID uint, prompt string) (*CollectionDetail, error) {
 		if key := config.GetOpenRouterApiKey(); key != "" {
 			logMsg = strings.ReplaceAll(logMsg, key, "***")
 		}
-		logger.L().Errorw("openrouter request failed", "error", logMsg, "model", config.GetOpenRouterModel())
+		logger.L().Errorw("openrouter request failed", "error", logMsg, "model", setting.Model)
 		return nil, ErrAIGenerationFailed
 	}
 

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os/exec"
 	"strings"
+	"termorize/src/ai"
 	"termorize/src/config"
 	"time"
 )
@@ -23,6 +24,8 @@ type SpeechClient interface {
 }
 
 type speechClient struct {
+	ctx       context.Context
+	trace     *ai.Trace
 	apiKey    string
 	model     string
 	voice     string
@@ -66,7 +69,15 @@ func (c *speechClient) GenerateSpeech(input string) ([]byte, error) {
 		return nil, fmt.Errorf("failed to marshal openrouter speech request: %w", err)
 	}
 
-	req, err := http.NewRequest(http.MethodPost, speechAPIURL, bytes.NewReader(payload))
+	if c.trace != nil {
+		c.trace.Request = append(json.RawMessage(nil), payload...)
+		c.trace.Model = c.model
+	}
+	ctx := c.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, speechAPIURL, bytes.NewReader(payload))
 	if err != nil {
 		return nil, fmt.Errorf("failed to build openrouter speech request: %w", err)
 	}
@@ -157,4 +168,19 @@ func encodePCMToMP3(pcm []byte) ([]byte, error) {
 	}
 
 	return output.Bytes(), nil
+}
+
+func SpeechInput(text, language string, languagePrompt bool) string {
+	if !languagePrompt {
+		return text
+	}
+	return fmt.Sprintf("Synthesize speech in %s. Speak only the transcript exactly as written.\nTranscript: %q", language, text)
+}
+
+func NewPreviewSpeechClient(ctx context.Context, model, voice, format string, trace *ai.Trace) SpeechClient {
+	c := NewSpeechClient(model, voice, format)
+	if actual, ok := c.(*speechClient); ok {
+		actual.ctx, actual.trace = ctx, trace
+	}
+	return c
 }
