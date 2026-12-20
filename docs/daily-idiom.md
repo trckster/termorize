@@ -55,12 +55,13 @@ frontend, in the idiom’s language. Both use `GetDailyIdiomDescription` and its
 shared cache. If description generation fails, no incomplete message or delivery
 receipt is created; delivery remains eligible for the existing retry window.
 
-Telegram messages offer Translate, Add to vocabulary, and Dismiss on separate
-rows. Translate reveals the LLM result without creating a Vocabulary entry, then
-keeps Add and Dismiss available. The Add callback pins the preview's target language
-so later preference changes cannot replace the translation the user saw. Dismiss
-removes the keyboard while preserving the text and daily subscription; it does
-not call the LLM. Both actions use localized labels.
+Telegram messages offer Translate and Add to vocabulary. Translate shows the
+idiom pair with the cached original definition and its Google translation.
+Change translation language opens a two-column picker excluding the original
+language and the displayed target. Back restores the previous buttons.
+Choosing a language updates the translation and definition in the same message
+without changing user settings or future deliveries. Add saves the displayed
+pair and keeps both definitions visible.
 
 Telegram's `idiom:add:<selection UUID>` callback uses the same service. Its target
 comes from the existing saved translator source/target pair with the same rule
