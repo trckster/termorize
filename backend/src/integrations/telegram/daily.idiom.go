@@ -23,7 +23,7 @@ func SendDailyIdiom(user models.User, daily services.DailyIdiomResponse) error {
 		title = "Идиома дня"
 	}
 	return SendMessageWithInlineKeyboard(user.TelegramID, title+"\n\n"+daily.Language.Flag()+" "+daily.Idiom.Word+"\n\n"+description.Description,
-		buildIdiomKeyboard(daily.Idiom.ID, GetBotTexts(user.Settings.SystemLanguage), "", false))
+		buildIdiomKeyboard(daily.Idiom.ID, GetBotTexts(user.Settings.SystemLanguage), ""))
 }
 
 func handleIdiomCallback(callback *callbackQuery, payload []string) error {
@@ -33,12 +33,12 @@ func handleIdiomCallback(callback *callbackQuery, payload []string) error {
 	}
 	action := payload[0]
 	switch action {
-	case "add":
-	case "translate", "dismiss":
+	case "add", "translate":
+	case "dismiss": // Older messages still have this button.
 		if len(payload) != 2 {
 			return nil
 		}
-	case "explain":
+	case "languages", "back":
 		if len(payload) != 3 {
 			return nil
 		}
@@ -71,20 +71,24 @@ func handleIdiomCallback(callback *callbackQuery, payload []string) error {
 			return nil
 		}
 	}
+	switch action {
+	case "languages":
+		return editMessageInlineKeyboardTolerant(callback.Message.Chat.ID, callback.Message.MessageID, buildIdiomLanguages(id, daily.Language, target, t))
+	case "back":
+		return editMessageInlineKeyboardTolerant(callback.Message.Chat.ID, callback.Message.MessageID, buildIdiomKeyboard(id, t, target))
+	}
 	translated, err := services.TranslateDailyIdiom(context.Background(), id, target)
 	if err != nil {
 		return idiomFailure(callback, user, err, false)
 	}
 	text := buildVocabularyTranslationText(daily.Language, translated.SourceWord, translated.TranslatedWord, target)
-	if action == "translate" || action == "explain" {
-		if action == "explain" {
-			original, explanation, err := services.GetBilingualIdiomDescription(context.Background(), daily, target)
-			if err != nil {
-				return idiomFailure(callback, user, err, false)
-			}
-			text += "\n\n" + daily.Language.Flag() + " " + original + "\n\n" + target.Flag() + " " + explanation
+	if action == "translate" {
+		original, explanation, err := services.GetBilingualIdiomDescription(context.Background(), daily, target)
+		if err != nil {
+			return idiomFailure(callback, user, err, false)
 		}
-		return EditMessageTextWithInlineKeyboard(callback.Message.Chat.ID, callback.Message.MessageID, text, buildIdiomKeyboard(id, t, target, action == "explain"))
+		text += "\n\n" + daily.Language.Flag() + " " + original + "\n\n" + target.Flag() + " " + explanation
+		return EditMessageTextWithInlineKeyboard(callback.Message.Chat.ID, callback.Message.MessageID, text, buildIdiomKeyboard(id, t, target))
 	}
 	_, err = services.CreateVocabularyByTranslation(user.ID, translated.TranslationID)
 	if err != nil && !errors.Is(err, services.ErrVocabularyAlreadyExists) {
@@ -118,19 +122,26 @@ func idiomFailure(callback *callbackQuery, user *models.User, err error, saving 
 }
 
 // Keep each action on its own row so localized labels remain readable in Telegram.
-func buildIdiomKeyboard(id uuid.UUID, t BotTexts, translatedTarget enums.Language, expanded bool) [][]inlineKeyboardButton {
-	rows := [][]inlineKeyboardButton{}
-	addData := "idiom:add:" + id.String()
-	if translatedTarget == "" {
-		rows = append(rows, []inlineKeyboardButton{{Text: t.ButtonIdiomTranslate, CallbackData: "idiom:translate:" + id.String()}})
-	} else {
-		addData += ":" + string(translatedTarget)
-		if !expanded {
-			rows = append(rows, []inlineKeyboardButton{{Text: t.ButtonIdiomExplain, CallbackData: "idiom:explain:" + id.String() + ":" + string(translatedTarget)}})
-		}
+func buildIdiomKeyboard(id uuid.UUID, t BotTexts, target enums.Language) [][]inlineKeyboardButton {
+	key := id.String()
+	first := inlineKeyboardButton{Text: t.ButtonIdiomTranslate, CallbackData: "idiom:translate:" + key}
+	if target != "" {
+		key += ":" + string(target)
+		first = inlineKeyboardButton{Text: t.ButtonIdiomLanguage, CallbackData: "idiom:languages:" + key}
 	}
-	return append(rows,
-		[]inlineKeyboardButton{{Text: t.ButtonVocabularyAdd, CallbackData: addData}},
-		[]inlineKeyboardButton{{Text: t.ButtonIdiomDismiss, CallbackData: "idiom:dismiss:" + id.String()}},
-	)
+	return [][]inlineKeyboardButton{{first}, {{Text: t.ButtonVocabularyAdd, CallbackData: "idiom:add:" + key}}}
+}
+
+func buildIdiomLanguages(id uuid.UUID, source, target enums.Language, t BotTexts) [][]inlineKeyboardButton {
+	var rows [][]inlineKeyboardButton
+	for _, lang := range enums.AllLanguageValues() {
+		if lang == source || lang == target {
+			continue
+		}
+		if len(rows) == 0 || len(rows[len(rows)-1]) == 2 {
+			rows = append(rows, nil)
+		}
+		rows[len(rows)-1] = append(rows[len(rows)-1], inlineKeyboardButton{Text: localizedLanguageWithFlag(lang, t), CallbackData: "idiom:translate:" + id.String() + ":" + string(lang)})
+	}
+	return append(rows, []inlineKeyboardButton{{Text: t.ButtonBack, CallbackData: "idiom:back:" + id.String() + ":" + string(target)}})
 }

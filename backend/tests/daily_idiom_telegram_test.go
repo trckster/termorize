@@ -75,7 +75,8 @@ func TestDailyIdiomDelivery(t *testing.T) {
 				assert.Equal(t, "Идиома дня\n\n🇮🇹 "+word.Word+"\n\navviare una conversazione", sent.Text)
 				daily, err := services.GetDailyIdiom(context.Background(), user.ID, now)
 				require.NoError(t, err)
-				require.Len(t, sent.ReplyMarkup.InlineKeyboard, 3)
+				require.Len(t, sent.ReplyMarkup.InlineKeyboard, 2)
+				assert.Equal(t, "idiom:translate:"+daily.Idiom.ID.String(), sent.ReplyMarkup.InlineKeyboard[0][0].Data)
 				assert.Equal(t, "idiom:add:"+daily.Idiom.ID.String(), sent.ReplyMarkup.InlineKeyboard[1][0].Data)
 				require.NoError(t, services.DeliverDailyIdioms(context.Background(), now.Add(time.Minute), telegram.SendDailyIdiom))
 				assert.Equal(t, 2, tg.Count("sendMessage"))
@@ -218,20 +219,25 @@ func TestTelegramWebhookIdiomFailuresDoNotConfirmOrSave(t *testing.T) {
 	}
 }
 
-func TestTelegramIdiomPreviewDismissAndSave(t *testing.T) {
+func TestTelegramIdiomPreviewLanguageChangeAndSave(t *testing.T) {
 	for _, language := range []enums.Language{enums.LanguageEn, enums.LanguageRu} {
 		t.Run(string(language), func(t *testing.T) {
 			testkit.Truncate(t)
 			tg := testkit.MockTelegramAPI(t)
-			denyIdiomGoogle(t)
+
 			user := testkit.CreateUser(t, testkit.WithSettings(models.UserSettings{SystemLanguage: language, MainLearningLanguage: enums.LanguageEn, TranslationSourceLanguage: enums.LanguageEn, TranslationTargetLanguage: enums.LanguageRu, Telegram: models.UserTelegramSettings{DailyIdiomEnabled: true}}))
 			word := seedDailyIdiomWord(t, "break the ice", enums.LanguageEn)
 			require.NoError(t, db.DB.Create(&models.WordDescription{WordID: word.ID, Model: "test", Description: "start a conversation"}).Error)
 			daily, err := services.GetDailyIdiom(context.Background(), user.ID, time.Now())
 			require.NoError(t, err)
 			calls := 0
-			testkit.MockOpenRouter(t, &testkit.FakeOpenRouter{TranslateIdiomFunc: func(context.Context, string, string, string) (string, error) {
+			testkit.MockOpenRouter(t, &testkit.FakeOpenRouter{TranslateIdiomFunc: func(_ context.Context, word, from, to string) (string, error) {
 				calls++
+				assert.Equal(t, "English", from)
+				if to == "Italian" {
+					return "rompere il ghiaccio", nil
+				}
+				assert.Equal(t, "Russian", to)
 				return "растопить лёд", nil
 			}})
 			messageText := ""
@@ -241,24 +247,21 @@ func TestTelegramIdiomPreviewDismissAndSave(t *testing.T) {
 				update["callback_query"].(map[string]any)["message"].(map[string]any)["text"] = messageText
 				testkit.RequireStatus(t, telegramUpdate(t, update), http.StatusOK)
 			}
-			callback("idiom:dismiss:" + daily.Idiom.ID.String())
-			assert.Zero(t, calls)
-			require.Equal(t, 1, tg.Count("editMessageReplyMarkup"))
-			var dismissed struct {
-				ReplyMarkup struct {
-					Keyboard []any `json:"inline_keyboard"`
-				} `json:"reply_markup"`
-			}
-			require.NoError(t, json.Unmarshal(tg.RequestsFor("editMessageReplyMarkup")[0].Body, &dismissed))
-			assert.Empty(t, dismissed.ReplyMarkup.Keyboard)
-			var loaded models.User
-			require.NoError(t, db.DB.First(&loaded, user.ID).Error)
-			assert.True(t, loaded.Settings.Telegram.DailyIdiomEnabled)
-			callback("idiom:translate:" + daily.Idiom.ID.String())
-			assert.Equal(t, 1, calls)
-			var count int64
-			require.NoError(t, db.DB.Model(&models.Vocabulary{}).Count(&count).Error)
-			assert.Zero(t, count)
+			fail := false
+			testkit.MockGoogleTranslate(t, &testkit.FakeGoogleTranslate{TranslateFunc: func(text, from, to string) (string, error) {
+				assert.Equal(t, "start a conversation", text)
+				assert.Equal(t, "en", from)
+				if fail {
+					return "", errors.New("unavailable")
+				}
+				if to == "it" {
+					return "iniziare una conversazione", nil
+				}
+				assert.Equal(t, "ru", to)
+				return "начать разговор", nil
+			}})
+			id := daily.Idiom.ID.String()
+			callback("idiom:translate:" + id)
 			var preview struct {
 				Text        string `json:"text"`
 				ReplyMarkup struct {
@@ -268,51 +271,65 @@ func TestTelegramIdiomPreviewDismissAndSave(t *testing.T) {
 					} `json:"inline_keyboard"`
 				} `json:"reply_markup"`
 			}
-			require.NoError(t, json.Unmarshal(tg.RequestsFor("editMessageText")[0].Body, &preview))
-			assert.Contains(t, preview.Text, "break the ice")
-			assert.Contains(t, preview.Text, "растопить лёд")
-			require.Len(t, preview.ReplyMarkup.Keyboard, 3)
-			buttons := preview.ReplyMarkup.Keyboard
-			assert.Equal(t, telegram.GetBotTexts(language).ButtonIdiomExplain, buttons[0][0].Text)
-			assert.Equal(t, "idiom:explain:"+daily.Idiom.ID.String()+":ru", buttons[0][0].Data)
-			assert.Equal(t, "idiom:add:"+daily.Idiom.ID.String()+":ru", buttons[1][0].Data)
-			assert.Equal(t, "idiom:dismiss:"+daily.Idiom.ID.String(), buttons[2][0].Data)
-			assert.Equal(t, telegram.GetBotTexts(language).ButtonIdiomDismiss, buttons[2][0].Text)
-			user.Settings.TranslationTargetLanguage = enums.LanguageIt
-			require.NoError(t, db.DB.Model(&user).Update("settings", user.Settings).Error)
-			fail := true
-			testkit.MockGoogleTranslate(t, &testkit.FakeGoogleTranslate{TranslateFunc: func(text, from, to string) (string, error) {
-				assert.Equal(t, "start a conversation", text)
-				assert.Equal(t, "en", from)
-				assert.Equal(t, "ru", to)
-				if fail {
-					return "", errors.New("unavailable")
-				}
-				return "начать разговор", nil
-			}})
+			read := func(method string, index int) {
+				require.Greater(t, tg.Count(method), index)
+				require.NoError(t, json.Unmarshal(tg.RequestsFor(method)[index].Body, &preview))
+			}
+			read("editMessageText", 0)
+			assert.Equal(t, "🇬🇧 break the ice — растопить лёд 🇷🇺\n\n🇬🇧 start a conversation\n\n🇷🇺 начать разговор", preview.Text)
 			messageText = preview.Text
-			callback(buttons[0][0].Data)
+			require.Len(t, preview.ReplyMarkup.Keyboard, 2)
+			change := preview.ReplyMarkup.Keyboard[0][0]
+			assert.Equal(t, telegram.GetBotTexts(language).ButtonIdiomLanguage, change.Text)
+			assert.Equal(t, "idiom:add:"+id+":ru", preview.ReplyMarkup.Keyboard[1][0].Data)
+			callback(change.Data)
+			read("editMessageReplyMarkup", 0)
+			picker := preview.ReplyMarkup.Keyboard
+			require.Len(t, picker, 5)
+			for _, row := range picker[:4] {
+				require.Len(t, row, 2)
+				for _, button := range row {
+					assert.NotContains(t, button.Data, ":en")
+					assert.NotContains(t, button.Data, ":ru")
+					assert.LessOrEqual(t, len(button.Data), 64)
+				}
+			}
+			italian := picker[0][0].Data
+			assert.Equal(t, "idiom:translate:"+id+":it", italian)
+			callback(picker[4][0].Data)
+			read("editMessageReplyMarkup", 1)
+			assert.Equal(t, change, preview.ReplyMarkup.Keyboard[0][0])
+			callback(change.Data)
+			callback("idiom:translate:" + id + ":en")
+			callback("idiom:translate:" + id + ":xx")
+			assert.Equal(t, 1, calls)
+			fail = true
+			callback(italian)
 			require.Equal(t, 1, tg.Count("editMessageText"))
 			assert.Equal(t, 1, tg.Count("sendMessage"))
 			fail = false
-			callback(buttons[0][0].Data)
-			require.Equal(t, 2, tg.Count("editMessageText"))
-			require.NoError(t, json.Unmarshal(tg.RequestsFor("editMessageText")[1].Body, &preview))
-			assert.Equal(t, messageText+"\n\n"+enums.LanguageEn.Flag()+" start a conversation\n\n🇷🇺 начать разговор", preview.Text)
-			require.Len(t, preview.ReplyMarkup.Keyboard, 2)
+			callback(italian)
+			read("editMessageText", 1)
+			assert.Equal(t, "🇬🇧 break the ice — rompere il ghiaccio 🇮🇹\n\n🇬🇧 start a conversation\n\n🇮🇹 iniziare una conversazione", preview.Text)
+			messageText = preview.Text
+			var loaded models.User
+			require.NoError(t, db.DB.First(&loaded, user.ID).Error)
+			assert.Equal(t, enums.LanguageEn, loaded.Settings.MainLearningLanguage)
+			assert.Equal(t, enums.LanguageRu, loaded.Settings.TranslationTargetLanguage)
+			var count int64
 			require.NoError(t, db.DB.Model(&models.Vocabulary{}).Count(&count).Error)
 			assert.Zero(t, count)
-			messageText = preview.Text
-			add := preview.ReplyMarkup.Keyboard[0][0].Data
-			assert.Equal(t, "idiom:add:"+daily.Idiom.ID.String()+":ru", add)
+			add := preview.ReplyMarkup.Keyboard[1][0].Data
+			assert.Equal(t, "idiom:add:"+id+":it", add)
 			callback(add)
 			callback(add)
-			require.Equal(t, 4, tg.Count("editMessageText"))
-			require.NoError(t, json.Unmarshal(tg.RequestsFor("editMessageText")[2].Body, &preview))
+			read("editMessageText", 2)
 			assert.Contains(t, preview.Text, messageText)
-			assert.Equal(t, 1, calls, "saving the displayed translation must reuse it, even after settings change")
-			require.NoError(t, db.DB.Model(&models.Vocabulary{}).Count(&count).Error)
-			assert.EqualValues(t, 1, count)
+			assert.Equal(t, 2, calls)
+			var saved []models.Vocabulary
+			require.NoError(t, db.DB.Preload("Translation.Translation").Find(&saved).Error)
+			require.Len(t, saved, 1)
+			assert.Equal(t, enums.LanguageIt, saved[0].Translation.Translation.Language)
 		})
 	}
 }
@@ -380,7 +397,7 @@ func TestTelegramInitialIdiomSharesFrontendDescriptionAndRetriesFailure(t *testi
 	}
 	require.NoError(t, json.Unmarshal(tg.RequestsFor("sendMessage")[0].Body, &message))
 	assert.Contains(t, message.Text, "break the ice\n\n"+description)
-	assert.Len(t, message.ReplyMarkup.Buttons, 3)
+	assert.Len(t, message.ReplyMarkup.Buttons, 2)
 	require.NoError(t, telegram.SendDailyIdiom(user, *daily))
 	assert.Equal(t, 2, calls, "frontend and subsequent delivery must reuse the generated description")
 }
