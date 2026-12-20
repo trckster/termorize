@@ -117,6 +117,7 @@ type BotTexts struct {
 	ButtonCancel                          string
 	ButtonExerciseIDK                     string
 	ButtonIdiomTranslate                  string
+	ButtonIdiomExplain                    string
 	ButtonIdiomDismiss                    string
 	ButtonVocabularyAdd                   string
 	ButtonVocabularyDelete                string
@@ -260,6 +261,7 @@ var botTextsEn = BotTexts{
 	ButtonCancel:                          "Cancel",
 	ButtonExerciseIDK:                     "Don't know",
 	ButtonIdiomTranslate:                  "Translate",
+	ButtonIdiomExplain:                    "Show explanations",
 	ButtonIdiomDismiss:                    "Dismiss",
 	ButtonVocabularyAdd:                   "Add to vocabulary",
 	ButtonVocabularyDelete:                "Delete from vocabulary",
@@ -427,6 +429,7 @@ var botTextsRu = BotTexts{
 	ButtonCancel:                          "Отмена",
 	ButtonExerciseIDK:                     "Не знаю",
 	ButtonIdiomTranslate:                  "Перевести",
+	ButtonIdiomExplain:                    "Показать объяснения",
 	ButtonIdiomDismiss:                    "Скрыть кнопки",
 	ButtonVocabularyAdd:                   "Добавить в словарь",
 	ButtonVocabularyDelete:                "Удалить из словаря",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/google/uuid"
+	"strings"
 	"termorize/src/enums"
 	"termorize/src/logger"
 	"termorize/src/models"
@@ -22,7 +23,7 @@ func SendDailyIdiom(user models.User, daily services.DailyIdiomResponse) error {
 		title = "Идиома дня"
 	}
 	return SendMessageWithInlineKeyboard(user.TelegramID, title+"\n\n"+daily.Language.Flag()+" "+daily.Idiom.Word+"\n\n"+description.Description,
-		buildIdiomKeyboard(daily.Idiom.ID, GetBotTexts(user.Settings.SystemLanguage), ""))
+		buildIdiomKeyboard(daily.Idiom.ID, GetBotTexts(user.Settings.SystemLanguage), "", false))
 }
 
 func handleIdiomCallback(callback *callbackQuery, payload []string) error {
@@ -31,7 +32,17 @@ func handleIdiomCallback(callback *callbackQuery, payload []string) error {
 		return nil
 	}
 	action := payload[0]
-	if (action != "add" && action != "translate" && action != "dismiss") || (len(payload) == 3 && action != "add") {
+	switch action {
+	case "add":
+	case "translate", "dismiss":
+		if len(payload) != 2 {
+			return nil
+		}
+	case "explain":
+		if len(payload) != 3 {
+			return nil
+		}
+	default:
 		return nil
 	}
 	id, err := uuid.Parse(payload[1])
@@ -64,9 +75,16 @@ func handleIdiomCallback(callback *callbackQuery, payload []string) error {
 	if err != nil {
 		return idiomFailure(callback, user, err, false)
 	}
-	if action == "translate" {
-		text := buildVocabularyTranslationText(daily.Language, translated.SourceWord, translated.TranslatedWord, target)
-		return EditMessageTextWithInlineKeyboard(callback.Message.Chat.ID, callback.Message.MessageID, text, buildIdiomKeyboard(id, t, target))
+	text := buildVocabularyTranslationText(daily.Language, translated.SourceWord, translated.TranslatedWord, target)
+	if action == "translate" || action == "explain" {
+		if action == "explain" {
+			original, explanation, err := services.GetBilingualIdiomDescription(context.Background(), daily, target)
+			if err != nil {
+				return idiomFailure(callback, user, err, false)
+			}
+			text += "\n\n" + daily.Language.Flag() + " " + original + "\n\n" + target.Flag() + " " + explanation
+		}
+		return EditMessageTextWithInlineKeyboard(callback.Message.Chat.ID, callback.Message.MessageID, text, buildIdiomKeyboard(id, t, target, action == "explain"))
 	}
 	_, err = services.CreateVocabularyByTranslation(user.ID, translated.TranslationID)
 	if err != nil && !errors.Is(err, services.ErrVocabularyAlreadyExists) {
@@ -76,7 +94,11 @@ func handleIdiomCallback(callback *callbackQuery, payload []string) error {
 	if errors.Is(err, services.ErrVocabularyAlreadyExists) {
 		suffix = "\n\n" + t.AddVocabularyExists
 	}
-	text := buildVocabularyTranslationText(daily.Language, translated.SourceWord, translated.TranslatedWord, target) + suffix
+	// Keep the expanded definitions without requesting their translation again.
+	if strings.HasPrefix(callback.Message.Text, text+"\n\n"+daily.Language.Flag()+" ") {
+		text = callback.Message.Text
+	}
+	text += suffix
 	return EditMessageTextWithInlineKeyboard(callback.Message.Chat.ID, callback.Message.MessageID, text, [][]inlineKeyboardButton{})
 }
 
@@ -96,13 +118,16 @@ func idiomFailure(callback *callbackQuery, user *models.User, err error, saving 
 }
 
 // Keep each action on its own row so localized labels remain readable in Telegram.
-func buildIdiomKeyboard(id uuid.UUID, t BotTexts, translatedTarget enums.Language) [][]inlineKeyboardButton {
+func buildIdiomKeyboard(id uuid.UUID, t BotTexts, translatedTarget enums.Language, expanded bool) [][]inlineKeyboardButton {
 	rows := [][]inlineKeyboardButton{}
 	addData := "idiom:add:" + id.String()
 	if translatedTarget == "" {
 		rows = append(rows, []inlineKeyboardButton{{Text: t.ButtonIdiomTranslate, CallbackData: "idiom:translate:" + id.String()}})
 	} else {
 		addData += ":" + string(translatedTarget)
+		if !expanded {
+			rows = append(rows, []inlineKeyboardButton{{Text: t.ButtonIdiomExplain, CallbackData: "idiom:explain:" + id.String() + ":" + string(translatedTarget)}})
+		}
 	}
 	return append(rows,
 		[]inlineKeyboardButton{{Text: t.ButtonVocabularyAdd, CallbackData: addData}},

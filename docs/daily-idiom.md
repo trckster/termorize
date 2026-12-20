@@ -57,7 +57,10 @@ receipt is created; delivery remains eligible for the existing retry window.
 
 Telegram messages offer Translate, Add to vocabulary, and Dismiss on separate
 rows. Translate reveals the LLM result without creating a Vocabulary entry, then
-keeps Add and Dismiss available. The Add callback pins the preview's target language
+offers Show explanations alongside Add and Dismiss. Show explanations keeps the
+idiom pair visible and appends the cached original description and its Google
+translation, just like description exercise feedback. Saving keeps these
+explanations in the message. Both Explain and Add pin the preview's target language
 so later preference changes cannot replace the translation the user saw. Dismiss
 removes the keyboard while preserving the text and daily subscription; it does
 not call the LLM. Both actions use localized labels.

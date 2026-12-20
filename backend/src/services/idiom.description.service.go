@@ -7,6 +7,7 @@ import (
 	"termorize/src/config"
 	"termorize/src/data/db"
 	"termorize/src/enums"
+	"termorize/src/integrations/google"
 	"termorize/src/integrations/openrouter"
 	"termorize/src/models"
 	"unicode"
@@ -95,4 +96,20 @@ func generateValidatedIdiomDescription(ctx context.Context, word models.Word, cl
 		return "", ErrDescriptionGenerationFailed
 	}
 	return text, nil
+}
+
+func GetBilingualIdiomDescription(ctx context.Context, daily *models.DailyIdiom, target enums.Language) (string, string, error) {
+	description, err := GetDailyIdiomDescription(ctx, daily.ID)
+	if err != nil {
+		return "", "", err
+	}
+	translated, err := google.NewTranslateClient().Translate(description.Description, string(daily.Language), string(target))
+	if err != nil {
+		return "", "", err
+	}
+	translated = strings.TrimSpace(translated)
+	if translated == "" {
+		return "", "", errors.New("empty description translation")
+	}
+	return description.Description, translated, nil
 }
