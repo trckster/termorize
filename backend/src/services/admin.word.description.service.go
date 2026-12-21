@@ -18,7 +18,6 @@ import (
 var ErrInvalidDescriptionModel = errors.New("invalid description model")
 var ErrInvalidDescriptionTranslation = errors.New("invalid description translation")
 
-// Keep automatic generation on config.GetOpenRouterModel(). These choices are admin-only.
 var AdminDescriptionModels = []struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`

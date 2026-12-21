@@ -3,6 +3,55 @@ import type { Paginated } from '@/api/pagination.ts'
 import type { Word, VocabularyItem } from '@/api/vocabulary'
 import type { PartOfSpeech } from '@/lib/partOfSpeech'
 
+export type AISetting = {
+    use_case: string
+    model: string
+    reasoning: string
+    voice: string
+    response_format: string
+    language_prompt: boolean
+    custom: boolean
+    updated_at: string
+}
+export type AIUseCase = { id: string; kind: 'text' | 'decisions' | 'speech'; endpoint: string; pcm_models?: string[] }
+export type AIModel = {
+    id: string
+    name: string
+    endpoints: string[] | null
+    architecture: { input_modalities: string[]; output_modalities: string[] }
+    supported_parameters: string[] | null
+    supported_voices: string[] | null
+    pricing: { prompt: string; completion: string }
+}
+export type AITestInput = {
+    text: string
+    language: string
+    translation: string
+    translation_language: string
+    description: string
+    sentence: string
+    distractors: string[]
+    previous_sentences: string[]
+    idiom: boolean
+}
+export type AITestResult = {
+    model: string
+    provider?: string
+    duration_ms: number
+    output?: unknown
+    audio?: string
+    error?: string
+    request: unknown
+    usage?: {
+        prompt_tokens?: number
+        completion_tokens?: number
+        input_tokens?: number
+        output_tokens?: number
+        completion_tokens_details?: { reasoning_tokens?: number }
+        cost?: number
+    }
+}
+
 export type AdminUser = {
     id: number
     name: string
@@ -105,6 +154,26 @@ export type DictionaryImportJob = {
 }
 
 export const adminApi = {
+    async getAISettings(): Promise<{ use_cases: AIUseCase[]; settings: AISetting[] }> {
+        return apiCall<{ use_cases: AIUseCase[]; settings: AISetting[] }>('/admin/ai/settings').then(unwrapBody)
+    },
+    async getAIModels(): Promise<AIModel[]> {
+        return apiCall<AIModel[]>('/admin/ai/models').then(unwrapBody)
+    },
+    async saveAISetting(setting: AISetting): Promise<AISetting> {
+        return apiCall<AISetting>(`/admin/ai/settings/${encodeURIComponent(setting.use_case)}`, 'PUT', setting).then(
+            unwrapBody
+        )
+    },
+    async resetAISetting(useCase: string): Promise<AISetting> {
+        return apiCall<AISetting>(`/admin/ai/settings/${encodeURIComponent(useCase)}`, 'DELETE').then(unwrapBody)
+    },
+    async testAIUseCase(setting: AISetting, input: AITestInput): Promise<AITestResult> {
+        return apiCall<AITestResult>(`/admin/ai/test/${encodeURIComponent(setting.use_case)}`, 'POST', {
+            setting,
+            input,
+        }).then(unwrapBody)
+    },
     async getCategorizationStats(): Promise<CategorizationStats> {
         return apiCall<CategorizationStats>('/admin/categorization/stats').then(unwrapBody)
     },

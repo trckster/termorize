@@ -88,6 +88,37 @@ func TestDescriptionRequestsUseSelectedModelAndSupportedSampling(t *testing.T) {
 	}
 }
 
+func TestExplicitRegenerationUsesTheIndependentValidatorSampling(t *testing.T) {
+	setupClientTestConfig(t)
+	c := NewClientWithModel("openai/gpt-6-sol").(*client)
+	c.apiKey = "test"
+	calls := 0
+	c.http.Transport = descriptionRoundTripper(func(r *http.Request) (*http.Response, error) {
+		var request chatRequest
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+		content := `{"description":"A small pet that purrs."}`
+		if calls == 0 {
+			require.Equal(t, "openai/gpt-6-sol", request.Model)
+			require.Nil(t, request.Temperature)
+		} else {
+			require.Equal(t, config.GetOpenRouterModel(), request.Model)
+			require.NotNil(t, request.Temperature)
+			require.Equal(t, float64(1), *request.Temperature)
+			content = `{"contains_answer_form":false}`
+		}
+		calls++
+		payload, err := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": content}}}})
+		require.NoError(t, err)
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(payload))}, nil
+	})
+	description, err := c.GenerateDescription("cat", "English", "gatto", "Italian", "English")
+	require.NoError(t, err)
+	leaks, err := c.DescriptionContainsAnswerForm("cat", "English", description.Description)
+	require.NoError(t, err)
+	require.False(t, leaks)
+	require.Equal(t, 2, calls)
+}
+
 func TestGapRequestsUseTranslationContextAndRequireExplicitValidation(t *testing.T) {
 	setupClientTestConfig(t)
 	target := GapTarget{Answer: "break the ice", Language: "English", Translation: "rompere il ghiaccio", TranslationLanguage: "Italian", Idiom: true, PreviousSentences: []string{"A name game helped us ___."}}

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"termorize/src/config"
+	"termorize/src/ai"
 	"termorize/src/data/db"
 	"termorize/src/enums"
 	"termorize/src/integrations/google"
@@ -41,11 +41,15 @@ func GetDailyIdiomDescription(ctx context.Context, selectionID uuid.UUID) (*mode
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		text, err := generateValidatedIdiomDescription(ctx, word, openrouter.NewClient())
+		client, setting, err := openrouter.ClientFor(ai.IdiomDescription)
 		if err != nil {
 			return err
 		}
-		cached = models.WordDescription{WordID: word.ID, Model: config.GetOpenRouterModel(), Description: text}
+		text, err := generateValidatedIdiomDescription(ctx, word, client)
+		if err != nil {
+			return err
+		}
+		cached = models.WordDescription{WordID: word.ID, Model: setting.Model, Description: text}
 		return tx.Create(&cached).Error
 	})
 	if err != nil {
