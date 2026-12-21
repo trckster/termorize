@@ -151,6 +151,9 @@ func DeleteExpiredGuestUsers(expiredBefore time.Time) (int64, error) {
 			return result.Error
 		}
 		count = result.RowsAffected
+		if err := tx.Exec("SELECT cleanup_orphan_collections()").Error; err != nil {
+			return err
+		}
 		// Guest accounts are soft-deleted, so ON DELETE CASCADE never runs.
 		return tx.Exec(`DELETE FROM push_subscriptions s USING users u
             WHERE s.user_id = u.id AND u.deleted_at IS NOT NULL AND u.guest_expires_at IS NOT NULL`).Error

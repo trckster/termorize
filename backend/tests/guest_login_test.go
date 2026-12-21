@@ -212,6 +212,8 @@ func TestDeleteExpiredGuestUsersSoftDeletesOnlyExpiredGuests(t *testing.T) {
 		IsPublished: true,
 	}
 	require.NoError(t, db.DB.Create(&collection).Error)
+	private := models.Collection{Title: "Unpublished", OwnerID: &expiredGuestID, InviteToken: uuid.NewString()}
+	require.NoError(t, db.DB.Create(&private).Error)
 	require.NoError(t, db.DB.Create(&models.CollectionMember{
 		CollectionID: collection.ID,
 		UserID:       activeGuest.ID,
@@ -244,6 +246,8 @@ func TestDeleteExpiredGuestUsersSoftDeletesOnlyExpiredGuests(t *testing.T) {
 	assert.Equal(t, int64(50), activeVocabularyCount)
 	require.NoError(t, db.DB.First(&models.Exercise{}, "id = ?", exercise.ID).Error)
 	require.NoError(t, db.DB.First(&models.Collection{}, "id = ?", collection.ID).Error)
+	require.NoError(t, db.DB.First(&private, "id = ?", private.ID).Error)
+	assert.NotNil(t, private.DeletedAt)
 	collections, err := services.ListCollections(activeGuest.ID, 1, 20, "", nil)
 	require.NoError(t, err)
 	require.Len(t, collections.Data, 1)
@@ -279,5 +283,31 @@ func guestKnowledgeBand(t *testing.T, progress models.ProgressEntries) string {
 	default:
 		t.Fatalf("unexpected guest vocabulary knowledge: %d", knowledge)
 		return ""
+	}
+}
+
+func TestGuestCleanupPreservesPublishedAndSharedCollections(t *testing.T) {
+	testkit.Truncate(t)
+	owner := testkit.CreateUser(t)
+	member := testkit.CreateUser(t)
+	require.NoError(t, db.DB.Delete(&owner).Error)
+	cases := []models.Collection{
+		{Title: "Orphan", OwnerID: &owner.ID},
+		{Title: "Published", OwnerID: &owner.ID, IsPublished: true},
+		{Title: "Shared", OwnerID: &owner.ID},
+		{Title: "Draft", IsAdmin: true},
+		{Title: "Private", OwnerID: &member.ID},
+	}
+	for i := range cases {
+		cases[i].InviteToken = uuid.NewString()
+	}
+	require.NoError(t, db.DB.Create(&cases).Error)
+	require.NoError(t, db.DB.Create(&models.CollectionMember{CollectionID: cases[2].ID, UserID: member.ID}).Error)
+	_, err := services.DeleteExpiredGuestUsers(time.Now())
+	require.NoError(t, err)
+	for i, c := range cases {
+		var stored models.Collection
+		require.NoError(t, db.DB.First(&stored, "id = ?", c.ID).Error)
+		assert.Equal(t, i == 0, stored.DeletedAt != nil, c.Title)
 	}
 }
