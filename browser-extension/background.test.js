@@ -595,3 +595,109 @@ describe('message dispatch', () => {
         }
     })
 })
+
+describe('session renewal', () => {
+    for (const switched of [false, true]) {
+        it(switched ? 'preserves a newer login' : 'renews the shared HttpOnly cookie', async () => {
+            const cookie = { value: 'original', domain: '.termorize.daniil.online', path: '/' }
+            const chromeApi = chromeWithCookie(cookie)
+            const writes = []
+            chromeApi.cookies.set = async (details) => writes.push(details)
+            const requests = []
+            const fetchApi = async (url, options) => {
+                if (url === VOCABULARY_ENDPOINT) {
+                    return new Response(null, { status: 201, headers: { 'X-Renew-Session': '1' } })
+                }
+                requests.push([url, options.headers.Authorization])
+                if (switched) chromeApi.cookies.get = (_details, callback) => callback({ value: 'new-login' })
+                return Response.json({ access_token: 'renewed', expires_in: 2592000 })
+            }
+            assert.deepEqual(await saveVocabulary(validPayload, { chromeApi, fetchApi }), { ok: true })
+            await new Promise((resolve) => setImmediate(resolve))
+            assert.deepEqual(requests, [['https://termorize.daniil.online/api/session/renew', 'Bearer original']])
+            assert.equal(writes.length, switched ? 0 : 1)
+            if (!switched) {
+                assert.equal(writes[0].value, 'renewed')
+                assert.equal(writes[0].httpOnly, true)
+                assert.equal(writes[0].secure, true)
+                assert.equal(writes[0].sameSite, 'strict')
+                assert.equal(writes[0].domain, cookie.domain)
+            }
+        })
+    }
+})
+
+it('coalesces overlapping extension renewals for the same cookie', async () => {
+    const chromeApi = chromeWithCookie({ value: 'overlapping' })
+    const requests = []
+    let finish
+    const fetchApi = async (url) => {
+        if (url === VOCABULARY_ENDPOINT) {
+            return new Response(null, { status: 201, headers: { 'X-Renew-Session': '1' } })
+        }
+        requests.push(url)
+        return new Promise((resolve) => { finish = resolve })
+    }
+    await Promise.all([1, 2].map(() => saveVocabulary(validPayload, { chromeApi, fetchApi })))
+    assert.equal(requests.length, 1)
+    finish(new Response(null, { status: 204 }))
+})
+
+it('a login between the final cookie read and write takes priority over an extension renewal', async () => {
+    const cookies = { auth: { value: 'old-login' } }
+    const chromeApi = chromeWithCookie()
+    chromeApi.cookies.get = ({ name }, callback) => callback(cookies[name])
+    chromeApi.cookies.set = async (details) => {
+        cookies.auth = { value: 'new-login' }
+        cookies[details.name] = details
+        return details
+    }
+    const tokens = []
+    const fetchApi = async (url, options) => {
+        if (url !== VOCABULARY_ENDPOINT) return Response.json({ access_token: 'old-renewal', expires_in: 2592000 })
+        tokens.push(options.headers.Authorization)
+        return new Response(null, { status: 201, headers: tokens.length === 1 ? { 'X-Renew-Session': '1' } : {} })
+    }
+    await saveVocabulary(validPayload, { chromeApi, fetchApi })
+    await new Promise((resolve) => setImmediate(resolve))
+    await saveVocabulary(validPayload, { chromeApi, fetchApi })
+    assert.deepEqual(tokens, ['Bearer old-login', 'Bearer new-login'])
+    assert.equal(cookies.auth_extension.value, 'old-renewal')
+})
+
+it('uses the extension renewal when the original website cookie expires', async () => {
+    const chromeApi = chromeWithCookie()
+    const cookies = { auth_extension: { value: 'extended' } }
+    chromeApi.cookies.get = ({ name }, callback) => callback(cookies[name])
+    let authorization
+    const fetchApi = async (_url, options) => {
+        authorization = options.headers.Authorization
+        return new Response(null, { status: 201 })
+    }
+    await saveVocabulary(validPayload, { chromeApi, fetchApi })
+    assert.equal(authorization, 'Bearer extended')
+})
+
+it('uses the newer signed expiry only within the same login, including legacy cookies', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const cookie = (jti, exp) => ({
+        value: 'header.' + Buffer.from(JSON.stringify({ jti, sub: '42', exp })).toString('base64url') + '.signature',
+    })
+    for (const [website, extension, expected] of [
+        [cookie('a', now - 1), cookie('a', now + 600), 'auth_extension'],
+        [cookie(undefined, now - 1), cookie('legacy:42:' + (now - 1), now + 600), 'auth_extension'],
+        [cookie('a', now + 600), cookie('a', now + 300), 'auth'],
+        [cookie('a', now + 300), cookie('b', now + 600), 'auth'],
+    ]) {
+        const cookies = { auth: website, auth_extension: extension }
+        const chromeApi = chromeWithCookie()
+        chromeApi.cookies.get = ({ name }, callback) => callback(cookies[name])
+        const requests = []
+        const fetchApi = async (_url, options) => {
+            requests.push(options.headers.Authorization)
+            return new Response(null, { status: 201 })
+        }
+        await saveVocabulary(validPayload, { chromeApi, fetchApi })
+        assert.deepEqual(requests, ['Bearer ' + cookies[expected].value])
+    }
+})

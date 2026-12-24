@@ -89,6 +89,10 @@ func TestGuestLoginCreatesReadyToPracticeAccount(t *testing.T) {
 
 	meRec := testkit.Request(t, http.MethodGet, "/api/me", nil, authCookie)
 	testkit.RequireStatus(t, meRec, http.StatusOK)
+	require.Empty(t, meRec.Header().Get("X-Renew-Session"))
+	renewal := testkit.Request(t, http.MethodPost, "/api/session/renew", nil, authCookie)
+	testkit.RequireStatus(t, renewal, http.StatusNoContent)
+	require.Empty(t, renewal.Result().Cookies())
 	var me models.User
 	testkit.DecodeJSON(t, meRec, &me)
 	assert.Equal(t, user.ID, me.ID)

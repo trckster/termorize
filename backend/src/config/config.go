@@ -94,7 +94,7 @@ func LoadEnv() {
 	config.TelegramLoginClientID = getRequiredEnv("TELEGRAM_LOGIN_CLIENT_ID")
 	config.TelegramLoginClientSecret = getRequiredEnv("TELEGRAM_LOGIN_CLIENT_SECRET")
 	config.GoogleApiKey = getRequiredEnv("GOOGLE_API_KEY")
-	config.JWTExpirationTime = 7 * 24 * time.Hour
+	config.JWTExpirationTime = 30 * 24 * time.Hour
 }
 
 func LoadClassificationEnv() {

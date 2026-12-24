@@ -118,8 +118,29 @@ func CompleteTelegramLogin(c *gin.Context) {
 		return
 	}
 
-	auth.SetAuthCookie(c, token)
+	if !revokePreviousCookies(c) {
+		return
+	}
+	auth.SetAuthCookie(c, token, config.GetJWTExpirationTime())
 	c.JSON(http.StatusOK, user)
+}
+
+func revokePreviousCookies(c *gin.Context) bool {
+	if !revokeSessions(c, auth.CookieSessions(c)) {
+		return false
+	}
+	auth.DeleteExtensionCookie(c)
+	return true
+}
+
+func revokeSessions(c *gin.Context, sessions []auth.Session) bool {
+	for _, session := range sessions {
+		if err := services.RevokeSession(session.ID); err != nil {
+			ServerError(c, err)
+			return false
+		}
+	}
+	return true
 }
 
 func GuestLogin(c *gin.Context) {
@@ -129,8 +150,29 @@ func GuestLogin(c *gin.Context) {
 		return
 	}
 
-	auth.SetAuthCookie(c, auth.IssueJWT(user.ID))
+	if !revokePreviousCookies(c) {
+		return
+	}
+	auth.SetAuthCookie(c, auth.IssueJWTFor(user.ID, services.GuestAccountLifetime), services.GuestAccountLifetime)
 	c.JSON(http.StatusCreated, user)
+}
+
+// RenewSession keeps cookie writes off slow API responses that can arrive after logout.
+func RenewSession(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	sessionID := c.GetString("renewSessionID")
+	if sessionID == "" {
+		c.Status(http.StatusNoContent)
+		return
+	}
+	lifetime := config.GetJWTExpirationTime()
+	token := auth.RenewJWT(c.GetUint("userID"), sessionID, lifetime)
+	if strings.TrimSpace(c.GetHeader("Authorization")) != "" {
+		c.JSON(http.StatusOK, gin.H{"access_token": token, "expires_in": int(lifetime.Seconds())})
+		return
+	}
+	auth.SetAuthCookie(c, token, lifetime)
+	c.Status(http.StatusNoContent)
 }
 
 func Me(c *gin.Context) {
@@ -160,23 +202,25 @@ func Logout(c *gin.Context) {
 			return
 		}
 	}
-	if token, err := auth.GetAuthCookie(c); err == nil && request.ExpectedUserID != 0 {
-		if id, err := auth.DecodeJWT(token); err == nil {
-			if id != request.ExpectedUserID {
-				c.Status(http.StatusPreconditionFailed)
-				return
-			}
-			// Clear the session even if cleanup fails. The browser also revokes its subscription.
-			if request.PushEndpoint != "" {
-				ctx, cancel := context.WithTimeout(c.Request.Context(), time.Second)
-				defer cancel()
-				if services.UnsubscribePush(ctx, id, request.PushEndpoint) != nil {
-					logger.L().Warn("failed to remove push subscription on logout")
-				}
-			}
+	bearer := strings.TrimSpace(c.GetHeader("Authorization")) != ""
+	sessions := auth.RequestSessions(c)
+	if len(sessions) > 0 && request.ExpectedUserID != 0 && sessions[0].UserID != request.ExpectedUserID {
+		c.Status(http.StatusPreconditionFailed)
+		return
+	}
+	if !revokeSessions(c, sessions) {
+		return
+	}
+	if !bearer {
+		auth.DeleteAuthCookie(c)
+	}
+	if len(sessions) > 0 && request.ExpectedUserID != 0 && request.PushEndpoint != "" {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), time.Second)
+		defer cancel()
+		if services.UnsubscribePush(ctx, sessions[0].UserID, request.PushEndpoint) != nil {
+			logger.L().Warn("failed to remove push subscription on logout")
 		}
 	}
-	auth.DeleteAuthCookie(c)
 }
 
 func getRequestTimeZone(c *gin.Context) string {

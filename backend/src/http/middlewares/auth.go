@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"termorize/src/auth"
+	"termorize/src/config"
 	"termorize/src/services"
 	"time"
 
@@ -12,19 +13,13 @@ import (
 
 func AuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		tokenString, err := auth.GetAuthToken(c)
-		if err != nil {
+		sessions := auth.RequestSessions(c)
+		if len(sessions) == 0 {
 			c.AbortWithStatus(http.StatusUnauthorized)
 			return
 		}
-
-		userID, err := auth.DecodeJWT(tokenString)
-		if err != nil {
-			c.AbortWithStatus(http.StatusUnauthorized)
-			return
-		}
-
-		user, err := services.GetUserByID(userID)
+		session := sessions[0]
+		user, err := services.GetSessionUser(session.UserID, session.ID)
 		if err != nil {
 			if errors.Is(err, services.ErrUserNotFound) {
 				c.AbortWithStatus(http.StatusUnauthorized)
@@ -38,7 +33,13 @@ func AuthMiddleware() gin.HandlerFunc {
 			return
 		}
 
-		c.Set("userID", userID)
+		// Coalesce bursts of activity and upgrade existing seven-day sessions on first use.
+		if user.GuestExpiresAt == nil && time.Until(session.ExpiresAt) <= config.GetJWTExpirationTime()-time.Minute {
+			c.Set("renewSessionID", session.ID)
+			c.Header("X-Renew-Session", "1")
+			c.Header("Access-Control-Expose-Headers", "X-Renew-Session")
+		}
+		c.Set("userID", session.UserID)
 
 		c.Next()
 	}

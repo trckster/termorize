@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"termorize/src/config"
 	"termorize/src/data/db"
 	"termorize/src/enums"
 	"termorize/src/models"
@@ -34,9 +35,24 @@ type RecentUsersResponse struct {
 }
 
 func GetUserByID(userID uint) (*models.User, error) {
+	return findUser(db.DB, userID)
+}
+
+func GetSessionUser(userID uint, sessionID string) (*models.User, error) {
+	return findUser(db.DB.Where("NOT EXISTS (SELECT 1 FROM revoked_sessions WHERE session_id = ?)", sessionID), userID)
+}
+
+func RevokeSession(sessionID string) error {
+	// Keep the revocation until even a concurrently issued renewal has expired.
+	return db.DB.Exec(`WITH expired AS (DELETE FROM revoked_sessions WHERE expires_at < NOW())
+		INSERT INTO revoked_sessions (session_id, expires_at) VALUES (?, ?)
+		ON CONFLICT (session_id) DO NOTHING`, sessionID, time.Now().Add(config.GetJWTExpirationTime()+time.Hour)).Error
+}
+
+func findUser(query *gorm.DB, userID uint) (*models.User, error) {
 	var user models.User
 
-	if err := db.DB.Where("id = ?", userID).First(&user).Error; err != nil {
+	if err := query.Where("id = ?", userID).First(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrUserNotFound
 		}

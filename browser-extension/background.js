@@ -37,9 +37,35 @@ function isValidVocabularyPayload(payload) {
     )
 }
 
-function getAuthCookie(chromeApi = chrome) {
+// These claims only select a cookie. The server verifies the token on each request.
+function sessionInfo(cookie) {
+    try {
+        const payload = cookie.value.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+        const { sub, exp, jti } = JSON.parse(atob(payload))
+        if (!sub || !Number.isFinite(exp)) return null
+        return { sub, exp, id: jti || `legacy:${sub}:${exp}` }
+    } catch {
+        return null
+    }
+}
+
+async function getAuthCookie(chromeApi = chrome) {
+    const extension = await readCookie(chromeApi, 'auth_extension')
+    const website = await readCookie(chromeApi, 'auth')
+    if (!website) return extension
+    if (!extension) return website
+
+    const current = sessionInfo(website)
+    const renewal = sessionInfo(extension)
+    if (current && renewal && current.sub === renewal.sub && current.id === renewal.id && renewal.exp > current.exp) {
+        return extension
+    }
+    return website
+}
+
+function readCookie(chromeApi, name) {
     return new Promise((resolve) => {
-        chromeApi.cookies.get({ url: TERMORIZE_ORIGIN, name: 'auth' }, (cookie) => {
+        chromeApi.cookies.get({ url: TERMORIZE_ORIGIN, name }, (cookie) => {
             if (chromeApi.runtime.lastError) {
                 resolve(null)
                 return
@@ -56,6 +82,35 @@ async function readJson(response) {
     } catch {
         return null
     }
+}
+
+const renewingSessions = new Set()
+
+async function renewSession(cookie, chromeApi, fetchApi) {
+    if ((await getAuthCookie(chromeApi))?.value !== cookie.value) return
+    const response = await fetchApi(TERMORIZE_ORIGIN + '/api/session/renew', {
+        method: 'POST',
+        credentials: 'omit',
+        headers: { Authorization: 'Bearer ' + cookie.value },
+        signal: AbortSignal.timeout(10000),
+    })
+    if (response.status !== 200) return
+    const body = await readJson(response)
+    if (!body?.access_token || !body.expires_in) return
+    // A logout, account switch or another renewal may have happened during the request.
+    if ((await getAuthCookie(chromeApi))?.value !== cookie.value) return
+    await chromeApi.cookies.set({
+        url: TERMORIZE_ORIGIN,
+        name: 'auth_extension',
+        value: body.access_token,
+        domain: cookie.hostOnly ? undefined : cookie.domain,
+        path: cookie.path,
+        storeId: cookie.storeId,
+        secure: true,
+        httpOnly: true,
+        sameSite: 'strict',
+        expirationDate: Date.now() / 1000 + body.expires_in,
+    })
 }
 
 async function authenticatedRequest(url, options = {}, dependencies = {}) {
@@ -79,6 +134,13 @@ async function authenticatedRequest(url, options = {}, dependencies = {}) {
             },
         })
 
+        if (response.headers?.get?.('X-Renew-Session') === '1' && !renewingSessions.has(cookie.value)) {
+            // A failed refresh must not turn a successful save into a retry.
+            renewingSessions.add(cookie.value)
+            void renewSession(cookie, chromeApi, fetchApi)
+                .catch(() => {})
+                .finally(() => renewingSessions.delete(cookie.value))
+        }
         const body = await readJson(response)
         if (controller.signal.aborted) return { ok: false, reason: 'network' }
         if (response.status === 401) return { ok: false, reason: 'unauthorized' }
