@@ -595,3 +595,34 @@ describe('message dispatch', () => {
         }
     })
 })
+
+describe('session renewal', () => {
+    for (const switched of [false, true]) {
+        it(switched ? 'preserves a newer login' : 'renews the shared HttpOnly cookie', async () => {
+            const cookie = { value: 'original', domain: '.termorize.daniil.online', path: '/' }
+            const chromeApi = chromeWithCookie(cookie)
+            const writes = []
+            chromeApi.cookies.set = async (details) => writes.push(details)
+            const requests = []
+            const fetchApi = async (url, options) => {
+                if (url === VOCABULARY_ENDPOINT) {
+                    return new Response(null, { status: 201, headers: { 'X-Renew-Session': '1' } })
+                }
+                requests.push([url, options.headers.Authorization])
+                if (switched) chromeApi.cookies.get = (_details, callback) => callback({ value: 'new-login' })
+                return Response.json({ access_token: 'renewed', expires_in: 2592000 })
+            }
+            assert.deepEqual(await saveVocabulary(validPayload, { chromeApi, fetchApi }), { ok: true })
+            await new Promise((resolve) => setImmediate(resolve))
+            assert.deepEqual(requests, [['https://termorize.daniil.online/api/session/renew', 'Bearer original']])
+            assert.equal(writes.length, switched ? 0 : 1)
+            if (!switched) {
+                assert.equal(writes[0].value, 'renewed')
+                assert.equal(writes[0].httpOnly, true)
+                assert.equal(writes[0].secure, true)
+                assert.equal(writes[0].sameSite, 'strict')
+                assert.equal(writes[0].domain, cookie.domain)
+            }
+        })
+    }
+})

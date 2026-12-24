@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"termorize/src/auth"
+	"termorize/src/config"
 	"termorize/src/services"
 	"time"
 
@@ -18,7 +19,7 @@ func AuthMiddleware() gin.HandlerFunc {
 			return
 		}
 
-		userID, err := auth.DecodeJWT(tokenString)
+		userID, expiresAt, err := auth.DecodeSession(tokenString)
 		if err != nil {
 			c.AbortWithStatus(http.StatusUnauthorized)
 			return
@@ -38,6 +39,12 @@ func AuthMiddleware() gin.HandlerFunc {
 			return
 		}
 
+		// Coalesce bursts of activity and upgrade existing seven-day sessions on first use.
+		if user.GuestExpiresAt == nil && time.Until(expiresAt) <= config.GetJWTExpirationTime()-time.Minute {
+			c.Set("renewSession", true)
+			c.Header("X-Renew-Session", "1")
+			c.Header("Access-Control-Expose-Headers", "X-Renew-Session")
+		}
 		c.Set("userID", userID)
 
 		c.Next()

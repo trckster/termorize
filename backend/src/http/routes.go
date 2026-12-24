@@ -17,6 +17,7 @@ func defineProtectedRoutes(group *gin.RouterGroup) {
 	group.POST("/admin/categorization/restart", controllers.RestartAdminCategorization)
 	group.PUT("/admin/words/:id/part-of-speech", controllers.SetAdminWordPartOfSpeech)
 	group.GET("/me", controllers.Me)
+	group.POST("/session/renew", controllers.RenewSession)
 	group.PUT("/push-subscriptions", controllers.SubscribePush)
 	group.DELETE("/push-subscriptions", controllers.UnsubscribePush)
 	group.POST("/push-subscriptions/status", controllers.PushStatus)

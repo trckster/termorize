@@ -9,10 +9,15 @@ import (
 )
 
 func IssueJWT(userID uint) string {
+	return IssueJWTFor(userID, config.GetJWTExpirationTime())
+}
+
+func IssueJWTFor(userID uint, lifetime time.Duration) string {
+	now := time.Now()
 	claims := jwt.RegisteredClaims{
 		Subject:   strconv.Itoa(int(userID)),
-		ExpiresAt: jwt.NewNumericDate(time.Now().Add(config.GetJWTExpirationTime())),
-		IssuedAt:  jwt.NewNumericDate(time.Now()),
+		ExpiresAt: jwt.NewNumericDate(now.Add(lifetime)),
+		IssuedAt:  jwt.NewNumericDate(now),
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
@@ -23,21 +28,26 @@ func IssueJWT(userID uint) string {
 }
 
 func DecodeJWT(token string) (uint, error) {
+	id, _, err := DecodeSession(token)
+	return id, err
+}
+
+func DecodeSession(token string) (uint, time.Time, error) {
 	claims := &jwt.RegisteredClaims{}
 
 	_, err := jwt.ParseWithClaims(token, claims, func(token *jwt.Token) (interface{}, error) {
 		return []byte(config.GetSecret()), nil
-	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
+	}, jwt.WithExpirationRequired(), jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
 
 	if err != nil {
-		return 0, err
+		return 0, time.Time{}, err
 	}
 
 	sub, _ := claims.GetSubject()
 	userID, err := strconv.Atoi(sub)
 	if err != nil {
-		return 0, err
+		return 0, time.Time{}, err
 	}
 
-	return uint(userID), nil
+	return uint(userID), claims.ExpiresAt.Time, nil
 }

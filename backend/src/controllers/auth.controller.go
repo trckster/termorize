@@ -118,7 +118,7 @@ func CompleteTelegramLogin(c *gin.Context) {
 		return
 	}
 
-	auth.SetAuthCookie(c, token)
+	auth.SetAuthCookie(c, token, config.GetJWTExpirationTime())
 	c.JSON(http.StatusOK, user)
 }
 
@@ -129,8 +129,25 @@ func GuestLogin(c *gin.Context) {
 		return
 	}
 
-	auth.SetAuthCookie(c, auth.IssueJWT(user.ID))
+	auth.SetAuthCookie(c, auth.IssueJWTFor(user.ID, services.GuestAccountLifetime), services.GuestAccountLifetime)
 	c.JSON(http.StatusCreated, user)
+}
+
+// RenewSession keeps cookie writes off slow API responses that can arrive after logout.
+func RenewSession(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	if !c.GetBool("renewSession") {
+		c.Status(http.StatusNoContent)
+		return
+	}
+	token := auth.IssueJWT(c.GetUint("userID"))
+	lifetime := config.GetJWTExpirationTime()
+	if strings.TrimSpace(c.GetHeader("Authorization")) != "" {
+		c.JSON(http.StatusOK, gin.H{"access_token": token, "expires_in": int(lifetime.Seconds())})
+		return
+	}
+	auth.SetAuthCookie(c, token, lifetime)
+	c.Status(http.StatusNoContent)
 }
 
 func Me(c *gin.Context) {

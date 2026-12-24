@@ -58,7 +58,7 @@ Translate text selected by the user and optionally save the resulting word pair 
 
 **`cookies`**
 
-Reads only the `auth` cookie for `termorize.daniil.online` when the user opens or invokes TermoClip. The cookie authenticates account settings, translation, and save requests. The extension does not read cookies from other sites.
+Reads and renews only the `auth` cookie for `termorize.daniil.online` when the user opens or invokes TermoClip. The cookie authenticates account settings, translation, and save requests. The extension does not read cookies from other sites.
 
 **`activeTab`**
 
@@ -78,7 +78,7 @@ Runs the packaged Google Translate integration so it can show shortcut hints and
 
 **Host access: `https://termorize.daniil.online/*`**
 
-Reads the Termorize authentication cookie, loads and updates the account's target language, sends selected text to the translation API, and saves an approved word pair. It also opens the Termorize sign-in page when authentication is missing.
+Reads and renews the Termorize authentication cookie, loads and updates the account's target language, sends selected text to the translation API, and saves an approved word pair. It also opens the Termorize sign-in page when authentication is missing.
 
 **Remote code**
 
@@ -88,7 +88,7 @@ No. All executable JavaScript and CSS is included in the uploaded extension pack
 
 Declare these data types:
 
-- **Authentication information:** the Termorize session cookie is read to authenticate an explicit save request.
+- **Authentication information:** the Termorize session cookie is read to authenticate requests and renewed on activity for signed-in accounts.
 - **Website content:** text explicitly selected by the user, plus the visible source text, translation, and selected language codes on Google Translate after an explicit command.
 
 Do not declare web history, general user activity, location, financial information, health information, or advertising identifiers: the extension does not collect them. Selected text may contain personal content, but the extension handles it only after the user explicitly invokes translation.

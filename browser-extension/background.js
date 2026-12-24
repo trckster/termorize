@@ -58,6 +58,32 @@ async function readJson(response) {
     }
 }
 
+async function renewSession(cookie, chromeApi, fetchApi) {
+    const response = await fetchApi(TERMORIZE_ORIGIN + '/api/session/renew', {
+        method: 'POST',
+        credentials: 'omit',
+        headers: { Authorization: 'Bearer ' + cookie.value },
+        signal: AbortSignal.timeout(10000),
+    })
+    if (response.status !== 200) return
+    const body = await readJson(response)
+    if (!body?.access_token || !body.expires_in) return
+    // A logout, account switch or another renewal may have happened during the request.
+    if ((await getAuthCookie(chromeApi))?.value !== cookie.value) return
+    await chromeApi.cookies.set({
+        url: TERMORIZE_ORIGIN,
+        name: 'auth',
+        value: body.access_token,
+        domain: cookie.hostOnly ? undefined : cookie.domain,
+        path: cookie.path,
+        storeId: cookie.storeId,
+        secure: true,
+        httpOnly: true,
+        sameSite: 'strict',
+        expirationDate: Date.now() / 1000 + body.expires_in,
+    })
+}
+
 async function authenticatedRequest(url, options = {}, dependencies = {}) {
     const chromeApi = dependencies.chromeApi || chrome
     const fetchApi = dependencies.fetchApi || fetch
@@ -79,6 +105,10 @@ async function authenticatedRequest(url, options = {}, dependencies = {}) {
             },
         })
 
+        if (response.headers?.get?.('X-Renew-Session') === '1') {
+            // A failed refresh must not turn a successful save into a retry.
+            void renewSession(cookie, chromeApi, fetchApi).catch(() => {})
+        }
         const body = await readJson(response)
         if (controller.signal.aborted) return { ok: false, reason: 'network' }
         if (response.status === 401) return { ok: false, reason: 'unauthorized' }

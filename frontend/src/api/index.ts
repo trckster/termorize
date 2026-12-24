@@ -1,24 +1,9 @@
-const API_URL = import.meta.env.VITE_API_URL.replace(/\/$/, '')
+import { createSessionClient } from '@/lib/session'
 
-// Keep framed Mini App sessions in memory for the lifetime of the document.
-let accessToken: string | undefined
-
-export function setApiAccessToken(token?: string): void {
-    accessToken = token
-}
-
-export function hasApiAccessToken(): boolean {
-    return Boolean(accessToken)
-}
-
-export function apiFetch(path: string, options: RequestInit): Promise<Response> {
-    const headers = new Headers(options.headers)
-    if (accessToken) {
-        headers.set('Authorization', `Bearer ${accessToken}`)
-    }
-
-    return fetch(`${API_URL}${path}`, { credentials: 'include', ...options, headers })
-}
+const session = createSessionClient(import.meta.env.VITE_API_URL.replace(/\/$/, ''))
+export const setApiAccessToken = session.setToken
+export const hasApiAccessToken = session.hasToken
+export const apiFetch = session.request
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'
 

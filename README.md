@@ -15,6 +15,8 @@ Open the [installation page](https://termorize.daniil.online/install) on your ph
 
 The home screen icon opens Termorize in its own window. An active session takes you to Translation. Otherwise, sign in with Telegram or try a seven-day guest account. Use a regular browser tab for the Admin page.
 
+Signing in with Telegram starts a 30-day session. Authenticated API activity renews it automatically, at most once per minute. Guest access still ends seven days after account creation.
+
 Termorize needs an internet connection. If launch fails offline, reconnect and tap **Retry**. The app uses the normal website deployment and version checks. The service worker handles failed page loads and incoming push notifications. It does not cache account data.
 
 ## Features

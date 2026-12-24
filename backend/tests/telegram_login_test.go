@@ -52,6 +52,7 @@ func TestTelegramLoginOAuthCodeSuccess(t *testing.T) {
 
 	authCookie := telegramLoginAuthCookie(rec.Result())
 	require.NotNil(t, authCookie, "expected an auth cookie to be set")
+	assert.Equal(t, 30*24*60*60, authCookie.MaxAge)
 	assert.NotEmpty(t, authCookie.Value)
 	assert.True(t, authCookie.HttpOnly)
 	assert.Equal(t, http.SameSiteLaxMode, authCookie.SameSite)
@@ -152,6 +153,7 @@ func TestTelegramLoginInitDataSuccess(t *testing.T) {
 	testkit.RequireStatus(t, rec, http.StatusOK)
 	authCookie := telegramLoginAuthCookie(rec.Result())
 	require.NotNil(t, authCookie, "expected an auth cookie to be set")
+	assert.Equal(t, 30*24*60*60, authCookie.MaxAge)
 	assert.NotEmpty(t, authCookie.Value)
 
 	var body models.User

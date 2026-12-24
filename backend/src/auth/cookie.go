@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"termorize/src/config"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -13,8 +14,8 @@ const authCookieName = "auth"
 
 var errAuthTokenMissing = errors.New("auth token missing")
 
-func SetAuthCookie(c *gin.Context, token string) {
-	setCookie(c, authCookieName, token, int(config.GetJWTExpirationTime().Seconds()), authCookieSameSite())
+func SetAuthCookie(c *gin.Context, token string, lifetime time.Duration) {
+	setCookie(c, authCookieName, token, int(lifetime.Seconds()), authCookieSameSite())
 }
 
 func GetAuthCookie(c *gin.Context) (string, error) {

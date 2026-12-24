@@ -88,6 +88,9 @@ func TestGuestLoginCreatesReadyToPracticeAccount(t *testing.T) {
 	assert.Positive(t, firstPageKnowledgeCounts["hard"])
 
 	meRec := testkit.Request(t, http.MethodGet, "/api/me", nil, authCookie)
+	require.Empty(t, meRec.Header().Get("X-Renew-Session"))
+	renewal := testkit.Request(t, http.MethodPost, "/api/session/renew", nil, authCookie)
+	require.Empty(t, renewal.Result().Cookies())
 	testkit.RequireStatus(t, meRec, http.StatusOK)
 	var me models.User
 	testkit.DecodeJSON(t, meRec, &me)
