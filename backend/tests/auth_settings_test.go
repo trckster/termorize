@@ -174,7 +174,9 @@ func TestLogoutRespectsAccountChanges(t *testing.T) {
 
 	valid := testkit.AuthedRequest(t, current, http.MethodPost, "/api/logout", map[string]uint{"expected_user_id": current.ID})
 	testkit.RequireStatus(t, valid, http.StatusOK)
-	require.Len(t, valid.Result().Cookies(), 1)
+	require.Len(t, valid.Result().Cookies(), 2)
+	require.Equal(t, "auth_extension", valid.Result().Cookies()[1].Name)
+	require.Negative(t, valid.Result().Cookies()[1].MaxAge)
 	require.Negative(t, valid.Result().Cookies()[0].MaxAge)
 }
 

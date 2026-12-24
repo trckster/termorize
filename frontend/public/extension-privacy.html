@@ -261,8 +261,8 @@
                             translation, and language codes on Google Translate after a save command.
                         </li>
                         <li>
-                            <strong>Authentication information:</strong> the Termorize <code>auth</code> session cookie,
-                            read only to authenticate settings, translation, and save requests to
+                            <strong>Authentication information:</strong> the extension reads the <code>auth</code> and
+                            <code>auth_extension</code> cookies to authenticate settings, translation, and save requests to
                             <code>termorize.daniil.online</code>.
                         </li>
                     </ul>
@@ -282,8 +282,9 @@
                         associated with your vocabulary only after you choose to save it.
                     </p>
                     <p>
-                        The authentication cookie remains managed by your browser; the extension does not keep a
-                        separate copy. Changing the target language in the extension updates the same language setting
+                        When you use the extension while signed in, it renews your 30-day session by writing the
+                        <code>auth_extension</code> cookie in your browser. The website login takes priority.
+                        Guest accounts still expire after seven days. Changing the target language in the extension updates the same language setting
                         used by your Termorize account.
                     </p>
                     <p>

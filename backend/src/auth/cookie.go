@@ -11,6 +11,7 @@ import (
 )
 
 const authCookieName = "auth"
+const extensionCookieName = "auth_extension"
 
 var errAuthTokenMissing = errors.New("auth token missing")
 
@@ -19,7 +20,12 @@ func SetAuthCookie(c *gin.Context, token string, lifetime time.Duration) {
 }
 
 func GetAuthCookie(c *gin.Context) (string, error) {
-	return c.Cookie(authCookieName)
+	// The extension can renew a login but must never overwrite a newer website login.
+	token, err := c.Cookie(authCookieName)
+	if errors.Is(err, http.ErrNoCookie) {
+		return c.Cookie(extensionCookieName)
+	}
+	return token, err
 }
 
 // GetAuthToken accepts the existing browser session cookie and a Bearer copy of
@@ -42,6 +48,7 @@ func GetAuthToken(c *gin.Context) (string, error) {
 
 func DeleteAuthCookie(c *gin.Context) {
 	setCookie(c, authCookieName, "", -1, authCookieSameSite())
+	setCookie(c, extensionCookieName, "", -1, authCookieSameSite())
 }
 
 func authCookieSameSite() http.SameSite {

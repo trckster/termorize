@@ -1,6 +1,6 @@
 # Chrome Web Store listing
 
-This is the copy-and-paste source of truth for the TermoClip extension listing. It matches version `1.1.3` and the disclosures in the public privacy policy.
+This is the copy-and-paste source of truth for the TermoClip extension listing. It matches version `1.1.4` and the disclosures in the public privacy policy.
 
 ## Product details
 
@@ -58,7 +58,7 @@ Translate text selected by the user and optionally save the resulting word pair 
 
 **`cookies`**
 
-Reads and renews only the `auth` cookie for `termorize.daniil.online` when the user opens or invokes TermoClip. The cookie authenticates account settings, translation, and save requests. The extension does not read cookies from other sites.
+Reads the `auth` and `auth_extension` cookies and writes renewals only to `auth_extension` for `termorize.daniil.online` when the user opens or invokes TermoClip. These cookies authenticate account settings, translation, and save requests. The extension does not read cookies from other sites.
 
 **`activeTab`**
 

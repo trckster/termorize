@@ -37,9 +37,13 @@ function isValidVocabularyPayload(payload) {
     )
 }
 
-function getAuthCookie(chromeApi = chrome) {
+async function getAuthCookie(chromeApi = chrome) {
+    return (await readCookie(chromeApi, 'auth')) || readCookie(chromeApi, 'auth_extension')
+}
+
+function readCookie(chromeApi, name) {
     return new Promise((resolve) => {
-        chromeApi.cookies.get({ url: TERMORIZE_ORIGIN, name: 'auth' }, (cookie) => {
+        chromeApi.cookies.get({ url: TERMORIZE_ORIGIN, name }, (cookie) => {
             if (chromeApi.runtime.lastError) {
                 resolve(null)
                 return
@@ -59,8 +63,12 @@ async function readJson(response) {
 }
 
 const renewingSessions = new Set()
+const renewalWindowSeconds = 30 * 24 * 60 * 60 - 60
 
 async function renewSession(cookie, chromeApi, fetchApi) {
+    // The website cookie retains priority until it expires, even after an extension renewal.
+    const previous = await readCookie(chromeApi, 'auth_extension')
+    if (previous?.expirationDate > Date.now() / 1000 + renewalWindowSeconds) return
     if ((await getAuthCookie(chromeApi))?.value !== cookie.value) return
     const response = await fetchApi(TERMORIZE_ORIGIN + '/api/session/renew', {
         method: 'POST',
@@ -75,7 +83,7 @@ async function renewSession(cookie, chromeApi, fetchApi) {
     if ((await getAuthCookie(chromeApi))?.value !== cookie.value) return
     await chromeApi.cookies.set({
         url: TERMORIZE_ORIGIN,
-        name: 'auth',
+        name: 'auth_extension',
         value: body.access_token,
         domain: cookie.hostOnly ? undefined : cookie.domain,
         path: cookie.path,

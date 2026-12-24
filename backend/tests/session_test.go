@@ -2,12 +2,15 @@ package tests
 
 import (
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
 	"termorize/src/auth"
+	"termorize/src/config"
 	"termorize/src/testkit"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/require"
 )
 
@@ -27,7 +30,16 @@ func TestRollingSessions(t *testing.T) {
 		return testkit.Request(t, http.MethodPost, "/api/session/renew", nil, cookie).Result()
 	}
 	require.Empty(t, renew().Cookies())
-	cookie.Value = auth.IssueJWTFor(user.ID, 7*24*time.Hour)
+	// The previous issuer omitted jti.
+	now := time.Now()
+	legacy := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+		Subject:   strconv.Itoa(int(user.ID)),
+		IssuedAt:  jwt.NewNumericDate(now),
+		ExpiresAt: jwt.NewNumericDate(now.Add(7 * 24 * time.Hour)),
+	})
+	var err error
+	cookie.Value, err = legacy.SignedString([]byte(config.GetSecret()))
+	require.NoError(t, err)
 	activity := testkit.Request(t, http.MethodGet, "/api/me", nil, cookie)
 	testkit.RequireStatus(t, activity, http.StatusOK)
 	require.Equal(t, "1", activity.Header().Get("X-Renew-Session"))
@@ -54,7 +66,9 @@ func TestRollingSessions(t *testing.T) {
 	checkLifetime(body.Token)
 	require.Equal(t, 30*24*60*60, body.Lifetime)
 
-	logout := testkit.Request(t, http.MethodPost, "/api/logout", nil, renewed)
+	extension := &http.Cookie{Name: "auth_extension", Value: body.Token}
+	testkit.RequireStatus(t, testkit.Request(t, http.MethodGet, "/api/me", nil, extension), http.StatusOK)
+	logout := testkit.Request(t, http.MethodPost, "/api/logout", nil, extension)
 	testkit.RequireStatus(t, logout, http.StatusOK)
 	for _, token := range []string{cookie.Value, renewed.Value, body.Token} {
 		headers := http.Header{"Authorization": {"Bearer " + token}}
@@ -88,9 +102,10 @@ func TestSessionReplacementRevokesLateExtensionRenewal(t *testing.T) {
 	testkit.RequireStatus(t, login, http.StatusOK)
 	current := telegramLoginAuthCookie(login.Result())
 	require.NotNil(t, current)
+	cookie.Name = "auth_extension"
 	cookie.Value = body.Token
 	testkit.RequireStatus(t, testkit.Request(t, http.MethodGet, "/api/me", nil, cookie), http.StatusUnauthorized)
-	testkit.RequireStatus(t, testkit.Request(t, http.MethodGet, "/api/me", nil, current), http.StatusOK)
+	testkit.RequireStatus(t, testkit.Request(t, http.MethodGet, "/api/me", nil, cookie, current), http.StatusOK)
 }
 
 func TestBearerLogoutPreservesBrowserSession(t *testing.T) {
