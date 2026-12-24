@@ -13,18 +13,12 @@ import (
 
 func AuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		tokenString, err := auth.GetAuthToken(c)
-		if err != nil {
+		sessions := auth.RequestSessions(c)
+		if len(sessions) == 0 {
 			c.AbortWithStatus(http.StatusUnauthorized)
 			return
 		}
-
-		session, err := auth.DecodeSession(tokenString)
-		if err != nil {
-			c.AbortWithStatus(http.StatusUnauthorized)
-			return
-		}
-
+		session := sessions[0]
 		user, err := services.GetSessionUser(session.UserID, session.ID)
 		if err != nil {
 			if errors.Is(err, services.ErrUserNotFound) {

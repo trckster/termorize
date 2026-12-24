@@ -118,16 +118,23 @@ func CompleteTelegramLogin(c *gin.Context) {
 		return
 	}
 
-	if !revokePreviousCookie(c) {
+	if !revokePreviousCookies(c) {
 		return
 	}
 	auth.SetAuthCookie(c, token, config.GetJWTExpirationTime())
 	c.JSON(http.StatusOK, user)
 }
 
-func revokePreviousCookie(c *gin.Context) bool {
-	token, _ := auth.GetAuthCookie(c)
-	if session, err := auth.DecodeSession(token); err == nil {
+func revokePreviousCookies(c *gin.Context) bool {
+	if !revokeSessions(c, auth.CookieSessions(c)) {
+		return false
+	}
+	auth.DeleteExtensionCookie(c)
+	return true
+}
+
+func revokeSessions(c *gin.Context, sessions []auth.Session) bool {
+	for _, session := range sessions {
 		if err := services.RevokeSession(session.ID); err != nil {
 			ServerError(c, err)
 			return false
@@ -143,7 +150,7 @@ func GuestLogin(c *gin.Context) {
 		return
 	}
 
-	if !revokePreviousCookie(c) {
+	if !revokePreviousCookies(c) {
 		return
 	}
 	auth.SetAuthCookie(c, auth.IssueJWTFor(user.ID, services.GuestAccountLifetime), services.GuestAccountLifetime)
@@ -195,29 +202,24 @@ func Logout(c *gin.Context) {
 			return
 		}
 	}
-	if token, err := auth.GetAuthToken(c); err == nil {
-		if session, err := auth.DecodeSession(token); err == nil {
-			id := session.UserID
-			if request.ExpectedUserID != 0 && id != request.ExpectedUserID {
-				c.Status(http.StatusPreconditionFailed)
-				return
-			}
-			if err := services.RevokeSession(session.ID); err != nil {
-				ServerError(c, err)
-				return
-			}
-			// Clear the session even if cleanup fails. The browser also revokes its subscription.
-			if request.ExpectedUserID != 0 && request.PushEndpoint != "" {
-				ctx, cancel := context.WithTimeout(c.Request.Context(), time.Second)
-				defer cancel()
-				if services.UnsubscribePush(ctx, id, request.PushEndpoint) != nil {
-					logger.L().Warn("failed to remove push subscription on logout")
-				}
-			}
-		}
+	bearer := strings.TrimSpace(c.GetHeader("Authorization")) != ""
+	sessions := auth.RequestSessions(c)
+	if len(sessions) > 0 && request.ExpectedUserID != 0 && sessions[0].UserID != request.ExpectedUserID {
+		c.Status(http.StatusPreconditionFailed)
+		return
 	}
-	if strings.TrimSpace(c.GetHeader("Authorization")) == "" {
+	if !revokeSessions(c, sessions) {
+		return
+	}
+	if !bearer {
 		auth.DeleteAuthCookie(c)
+	}
+	if len(sessions) > 0 && request.ExpectedUserID != 0 && request.PushEndpoint != "" {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), time.Second)
+		defer cancel()
+		if services.UnsubscribePush(ctx, sessions[0].UserID, request.PushEndpoint) != nil {
+			logger.L().Warn("failed to remove push subscription on logout")
+		}
 	}
 }
 

@@ -67,6 +67,9 @@ func TestRollingSessions(t *testing.T) {
 	require.Equal(t, 30*24*60*60, body.Lifetime)
 
 	extension := &http.Cookie{Name: "auth_extension", Value: body.Token}
+	web := testkit.Request(t, http.MethodGet, "/api/me", nil, cookie, extension)
+	testkit.RequireStatus(t, web, http.StatusOK)
+	require.Empty(t, web.Header().Get("X-Renew-Session"))
 	testkit.RequireStatus(t, testkit.Request(t, http.MethodGet, "/api/me", nil, extension), http.StatusOK)
 	logout := testkit.Request(t, http.MethodPost, "/api/logout", nil, extension)
 	testkit.RequireStatus(t, logout, http.StatusOK)
@@ -118,4 +121,36 @@ func TestBearerLogoutPreservesBrowserSession(t *testing.T) {
 	require.Empty(t, logout.Result().Cookies())
 	testkit.RequireStatus(t, testkit.RequestWithHeaders(t, http.MethodGet, "/api/me", nil, headers), http.StatusUnauthorized)
 	testkit.RequireStatus(t, testkit.Request(t, http.MethodGet, "/api/me", nil, cookie), http.StatusOK)
+}
+
+func TestExpiredWebsiteCookieDoesNotMaskExtensionAtSignOutOrReplacement(t *testing.T) {
+	for _, path := range []string{"/api/logout", "/api/guest/login", "/api/telegram/login/callback"} {
+		t.Run(path, func(t *testing.T) {
+			testkit.Truncate(t)
+			user := testkit.CreateUser(t)
+			primary := testkit.AuthCookie(user)
+			session, err := auth.DecodeSession(primary.Value)
+			require.NoError(t, err)
+			extension := &http.Cookie{Name: "auth_extension", Value: primary.Value}
+			primary.Value = auth.RenewJWT(user.ID, session.ID, -time.Minute)
+			status := http.StatusOK
+			var body any
+			switch path {
+			case "/api/guest/login":
+				status = http.StatusCreated
+			case "/api/telegram/login/callback":
+				body = map[string]string{"init_data": testkit.BuildTelegramInitData(9090923, "new_user", "New")}
+			}
+			response := testkit.Request(t, http.MethodPost, path, body, primary, extension)
+			testkit.RequireStatus(t, response, status)
+			cleared := false
+			for _, cookie := range response.Result().Cookies() {
+				if cookie.Name == extension.Name && cookie.MaxAge < 0 {
+					cleared = true
+				}
+			}
+			require.True(t, cleared)
+			testkit.RequireStatus(t, testkit.Request(t, http.MethodGet, "/api/me", nil, extension), http.StatusUnauthorized)
+		})
+	}
 }
