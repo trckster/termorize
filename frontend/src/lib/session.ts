@@ -1,6 +1,18 @@
 // Serialize cookie changes across tabs so a renewal cannot undo a logout or a new login.
-function changeSession<T>(run: () => Promise<T>): Promise<T> {
-    return navigator.locks ? navigator.locks.request('termorize-session', run) : run()
+async function changeSession<T>(run: () => Promise<T>, unavailable: () => Promise<T>): Promise<T> {
+    let started = false
+    try {
+        if (navigator.locks) {
+            return await navigator.locks.request('termorize-session', () => {
+                started = true
+                return run()
+            })
+        }
+    } catch (error) {
+        // Storage restrictions can deny lock acquisition. Never replay a request that already ran.
+        if (started) throw error
+    }
+    return unavailable()
 }
 
 export function createSessionClient(apiUrl: string) {
@@ -27,11 +39,11 @@ export function createSessionClient(apiUrl: string) {
         if (token) headers.set('Authorization', 'Bearer ' + token)
 
         const send = () => fetch(apiUrl + path, { credentials: 'include', ...options, headers })
-        if (['/logout', '/telegram/login/callback', '/guest/login'].includes(path)) return changeSession(send)
+        if (['/logout', '/telegram/login/callback', '/guest/login'].includes(path)) return changeSession(send, send)
 
         const response = await send()
         if (response.headers.get('X-Renew-Session') === '1' && token === accessToken && !pending) {
-            pending = (token ? renew(token) : changeSession(() => renew()))
+            pending = (token ? renew(token) : changeSession(() => renew(), async () => {}))
                 .catch(() => {
                     // Retry on the next authenticated request without failing the original action.
                 })

@@ -48,3 +48,45 @@ test('a Mini App uses the renewed bearer and ignores late renewals after logout'
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(client.hasToken(), false)
 })
+
+for (const path of ['/logout', '/telegram/login/callback']) {
+    test(path + ' waits for a delayed cookie renewal in another tab', async (t) => {
+        const firstTab = createSessionClient('/api')
+        const secondTab = createSessionClient('/api')
+        const refresh = Promise.withResolvers()
+        const started = Promise.withResolvers()
+        const calls = []
+        t.mock.method(globalThis, 'fetch', async (url) => {
+            calls.push(url)
+            if (url === '/api/session/renew') {
+                started.resolve()
+                return refresh.promise
+            }
+            return activity()
+        })
+        await firstTab.request('/me', {})
+        await started.promise
+        const change = secondTab.request(path, { method: 'POST' })
+        await new Promise((resolve) => setImmediate(resolve))
+        assert.deepEqual(calls, ['/api/me', '/api/session/renew'])
+        refresh.resolve(new Response(null, { status: 204 }))
+        await change
+        assert.equal(calls.at(-1), '/api' + path)
+    })
+}
+
+test('denied locks allow login and logout but skip uncoordinated cookie writes', async (t) => {
+    t.mock.method(navigator.locks, 'request', async () => {
+        throw new DOMException('Denied', 'SecurityError')
+    })
+    const client = createSessionClient('/api')
+    const calls = []
+    t.mock.method(globalThis, 'fetch', async (url) => {
+        calls.push(url)
+        return activity()
+    })
+    await client.request('/telegram/login/callback', { method: 'POST' })
+    await client.request('/me', {})
+    await client.request('/logout', { method: 'POST' })
+    assert.deepEqual(calls, ['/api/telegram/login/callback', '/api/me', '/api/logout'])
+})

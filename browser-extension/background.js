@@ -58,7 +58,10 @@ async function readJson(response) {
     }
 }
 
+const renewingSessions = new Set()
+
 async function renewSession(cookie, chromeApi, fetchApi) {
+    if ((await getAuthCookie(chromeApi))?.value !== cookie.value) return
     const response = await fetchApi(TERMORIZE_ORIGIN + '/api/session/renew', {
         method: 'POST',
         credentials: 'omit',
@@ -105,9 +108,12 @@ async function authenticatedRequest(url, options = {}, dependencies = {}) {
             },
         })
 
-        if (response.headers?.get?.('X-Renew-Session') === '1') {
+        if (response.headers?.get?.('X-Renew-Session') === '1' && !renewingSessions.has(cookie.value)) {
             // A failed refresh must not turn a successful save into a retry.
-            void renewSession(cookie, chromeApi, fetchApi).catch(() => {})
+            renewingSessions.add(cookie.value)
+            void renewSession(cookie, chromeApi, fetchApi)
+                .catch(() => {})
+                .finally(() => renewingSessions.delete(cookie.value))
         }
         const body = await readJson(response)
         if (controller.signal.aborted) return { ok: false, reason: 'network' }

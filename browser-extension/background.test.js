@@ -626,3 +626,19 @@ describe('session renewal', () => {
         })
     }
 })
+
+it('coalesces overlapping extension renewals for the same cookie', async () => {
+    const chromeApi = chromeWithCookie({ value: 'overlapping' })
+    const requests = []
+    let finish
+    const fetchApi = async (url) => {
+        if (url === VOCABULARY_ENDPOINT) {
+            return new Response(null, { status: 201, headers: { 'X-Renew-Session': '1' } })
+        }
+        requests.push(url)
+        return new Promise((resolve) => { finish = resolve })
+    }
+    await Promise.all([1, 2].map(() => saveVocabulary(validPayload, { chromeApi, fetchApi })))
+    assert.equal(requests.length, 1)
+    finish(new Response(null, { status: 204 }))
+})
