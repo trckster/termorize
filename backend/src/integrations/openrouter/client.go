@@ -49,7 +49,8 @@ func (c *client) GenerateDescription(word, wordLanguage, translation, translatio
 	}
 
 	reqBody := chatRequest{
-		Model: c.model,
+		Model:     c.model,
+		MaxTokens: shortResponseMaxTokens,
 		Messages: []chatMessage{
 			{Role: "system", Content: buildDescriptionSystemPrompt(descriptionLanguage)},
 			{Role: "user", Content: fmt.Sprintf("Describe the concept represented by %q in %s, whose translation is %q in %s.", word, wordLanguage, translation, translationLanguage)},
@@ -93,7 +94,8 @@ func (c *client) DescriptionContainsAnswerForm(word, wordLanguage, description s
 		return false, fmt.Errorf("failed to marshal description validation input: %w", err)
 	}
 	reqBody := chatRequest{
-		Model: c.model,
+		Model:     c.model,
+		MaxTokens: shortResponseMaxTokens,
 		Messages: []chatMessage{
 			{Role: "system", Content: buildDescriptionValidationSystemPrompt()},
 			{Role: "user", Content: string(input)},
@@ -160,7 +162,12 @@ type responseFormat struct {
 	Type string `json:"type"`
 }
 
+// OpenRouter checks the maximum possible cost before generation. Leave room
+// for reasoning tokens without reserving the model's full output for short JSON.
+const shortResponseMaxTokens = 4096
+
 type chatRequest struct {
+	MaxTokens      int            `json:"max_tokens,omitempty"`
 	Model          string         `json:"model"`
 	Messages       []chatMessage  `json:"messages"`
 	ResponseFormat responseFormat `json:"response_format"`

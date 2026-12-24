@@ -22,6 +22,7 @@ func TestIdiomDescriptionRequest(t *testing.T) {
 				require.Equal(t, ctx, r.Context())
 				var request chatRequest
 				require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+				require.Equal(t, 4096, request.MaxTokens)
 				require.Equal(t, model, request.Model)
 				require.Equal(t, "json_object", request.ResponseFormat.Type)
 				require.Len(t, request.Messages, 2)
@@ -84,6 +85,7 @@ func TestIdiomTranslationUsesFigurativePromptAndValidatesResponse(t *testing.T) 
 				require.Equal(t, apiURL, r.URL.String())
 				var request chatRequest
 				require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+				require.Equal(t, 4096, request.MaxTokens)
 				require.Contains(t, request.Messages[0].Content, "natural equivalent idiom")
 				require.Contains(t, request.Messages[0].Content, "Avoid literal translation")
 				require.Contains(t, request.Messages[1].Content, `"source_language":"English"`)
