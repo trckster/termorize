@@ -58,6 +58,7 @@ func TestDescriptionRequestsUseSelectedModelAndSupportedSampling(t *testing.T) {
 				var request map[string]any
 				require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
 				require.Equal(t, model, request["model"])
+				require.Equal(t, float64(4096), request["max_tokens"])
 				if model == "openai/gpt-6-sol" {
 					require.NotContains(t, request, "temperature")
 				} else if model == "google/gemini-3.1-pro-preview" {
@@ -96,6 +97,7 @@ func TestGapRequestsUseTranslationContextAndRequireExplicitValidation(t *testing
 		var request chatRequest
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
 		require.Equal(t, "openai/gpt-6-sol", request.Model)
+		require.Equal(t, 4096, request.MaxTokens)
 		require.Nil(t, request.Temperature)
 		require.Equal(t, "json_object", request.ResponseFormat.Type)
 		require.Len(t, request.Messages, 2)

@@ -62,7 +62,8 @@ func (c *client) gapRequest(prompt string, input any, temperature float64, outpu
 		return err
 	}
 	payload, err := json.Marshal(chatRequest{
-		Model: c.model,
+		Model:     c.model,
+		MaxTokens: shortResponseMaxTokens,
 		Messages: []chatMessage{
 			{Role: "system", Content: prompt},
 			{Role: "user", Content: string(data)},
