@@ -118,8 +118,22 @@ func CompleteTelegramLogin(c *gin.Context) {
 		return
 	}
 
+	if !revokePreviousCookie(c) {
+		return
+	}
 	auth.SetAuthCookie(c, token, config.GetJWTExpirationTime())
 	c.JSON(http.StatusOK, user)
+}
+
+func revokePreviousCookie(c *gin.Context) bool {
+	token, _ := auth.GetAuthCookie(c)
+	if session, err := auth.DecodeSession(token); err == nil {
+		if err := services.RevokeSession(session.ID); err != nil {
+			ServerError(c, err)
+			return false
+		}
+	}
+	return true
 }
 
 func GuestLogin(c *gin.Context) {
@@ -129,6 +143,9 @@ func GuestLogin(c *gin.Context) {
 		return
 	}
 
+	if !revokePreviousCookie(c) {
+		return
+	}
 	auth.SetAuthCookie(c, auth.IssueJWTFor(user.ID, services.GuestAccountLifetime), services.GuestAccountLifetime)
 	c.JSON(http.StatusCreated, user)
 }
@@ -136,12 +153,13 @@ func GuestLogin(c *gin.Context) {
 // RenewSession keeps cookie writes off slow API responses that can arrive after logout.
 func RenewSession(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
-	if !c.GetBool("renewSession") {
+	sessionID := c.GetString("renewSessionID")
+	if sessionID == "" {
 		c.Status(http.StatusNoContent)
 		return
 	}
-	token := auth.IssueJWT(c.GetUint("userID"))
 	lifetime := config.GetJWTExpirationTime()
+	token := auth.RenewJWT(c.GetUint("userID"), sessionID, lifetime)
 	if strings.TrimSpace(c.GetHeader("Authorization")) != "" {
 		c.JSON(http.StatusOK, gin.H{"access_token": token, "expires_in": int(lifetime.Seconds())})
 		return
@@ -177,14 +195,19 @@ func Logout(c *gin.Context) {
 			return
 		}
 	}
-	if token, err := auth.GetAuthCookie(c); err == nil && request.ExpectedUserID != 0 {
-		if id, err := auth.DecodeJWT(token); err == nil {
-			if id != request.ExpectedUserID {
+	if token, err := auth.GetAuthToken(c); err == nil {
+		if session, err := auth.DecodeSession(token); err == nil {
+			id := session.UserID
+			if request.ExpectedUserID != 0 && id != request.ExpectedUserID {
 				c.Status(http.StatusPreconditionFailed)
 				return
 			}
+			if err := services.RevokeSession(session.ID); err != nil {
+				ServerError(c, err)
+				return
+			}
 			// Clear the session even if cleanup fails. The browser also revokes its subscription.
-			if request.PushEndpoint != "" {
+			if request.ExpectedUserID != 0 && request.PushEndpoint != "" {
 				ctx, cancel := context.WithTimeout(c.Request.Context(), time.Second)
 				defer cancel()
 				if services.UnsubscribePush(ctx, id, request.PushEndpoint) != nil {
@@ -193,7 +216,9 @@ func Logout(c *gin.Context) {
 			}
 		}
 	}
-	auth.DeleteAuthCookie(c)
+	if strings.TrimSpace(c.GetHeader("Authorization")) == "" {
+		auth.DeleteAuthCookie(c)
+	}
 }
 
 func getRequestTimeZone(c *gin.Context) string {

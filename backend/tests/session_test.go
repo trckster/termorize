@@ -17,10 +17,10 @@ func TestRollingSessions(t *testing.T) {
 	cookie := testkit.AuthCookie(user)
 	checkLifetime := func(token string) {
 		t.Helper()
-		id, expiry, err := auth.DecodeSession(token)
+		session, err := auth.DecodeSession(token)
 		require.NoError(t, err)
-		require.Equal(t, user.ID, id)
-		require.WithinDuration(t, time.Now().Add(30*24*time.Hour), expiry, 5*time.Second)
+		require.Equal(t, user.ID, session.UserID)
+		require.WithinDuration(t, time.Now().Add(30*24*time.Hour), session.ExpiresAt, 5*time.Second)
 	}
 	checkLifetime(cookie.Value)
 	renew := func() *http.Response {
@@ -54,8 +54,53 @@ func TestRollingSessions(t *testing.T) {
 	checkLifetime(body.Token)
 	require.Equal(t, 30*24*60*60, body.Lifetime)
 
+	logout := testkit.Request(t, http.MethodPost, "/api/logout", nil, renewed)
+	testkit.RequireStatus(t, logout, http.StatusOK)
+	for _, token := range []string{cookie.Value, renewed.Value, body.Token} {
+		headers := http.Header{"Authorization": {"Bearer " + token}}
+		testkit.RequireStatus(t, testkit.RequestWithHeaders(t, http.MethodGet, "/api/me", nil, headers), http.StatusUnauthorized)
+		testkit.RequireStatus(t, testkit.RequestWithHeaders(t, http.MethodPost, "/api/session/renew", nil, headers), http.StatusUnauthorized)
+	}
+	testkit.RequireStatus(t, testkit.AuthedRequest(t, user, http.MethodGet, "/api/me", nil), http.StatusOK)
+
 	cookie.Value = auth.IssueJWTFor(user.ID, -time.Hour)
 	expired := renew()
 	require.Equal(t, http.StatusUnauthorized, expired.StatusCode)
 	require.Empty(t, expired.Cookies())
+}
+
+func TestSessionReplacementRevokesLateExtensionRenewal(t *testing.T) {
+	testkit.Truncate(t)
+	user := testkit.CreateUser(t)
+	cookie := testkit.AuthCookie(user)
+	cookie.Value = auth.IssueJWTFor(user.ID, 7*24*time.Hour)
+	headers := http.Header{"Authorization": {"Bearer " + cookie.Value}}
+	renewal := testkit.RequestWithHeaders(t, http.MethodPost, "/api/session/renew", nil, headers)
+	testkit.RequireStatus(t, renewal, http.StatusOK)
+	var body struct {
+		Token string `json:"access_token"`
+	}
+	testkit.DecodeJSON(t, renewal, &body)
+	require.NotEmpty(t, body.Token)
+	login := testkit.Request(t, http.MethodPost, "/api/telegram/login/callback", map[string]string{
+		"init_data": testkit.BuildTelegramInitData(9090922, "another_user", "Another"),
+	}, cookie)
+	testkit.RequireStatus(t, login, http.StatusOK)
+	current := telegramLoginAuthCookie(login.Result())
+	require.NotNil(t, current)
+	cookie.Value = body.Token
+	testkit.RequireStatus(t, testkit.Request(t, http.MethodGet, "/api/me", nil, cookie), http.StatusUnauthorized)
+	testkit.RequireStatus(t, testkit.Request(t, http.MethodGet, "/api/me", nil, current), http.StatusOK)
+}
+
+func TestBearerLogoutPreservesBrowserSession(t *testing.T) {
+	testkit.Truncate(t)
+	user := testkit.CreateUser(t)
+	cookie := testkit.AuthCookie(user)
+	headers := http.Header{"Authorization": {"Bearer " + auth.IssueJWT(user.ID)}}
+	logout := testkit.RequestWithHeaders(t, http.MethodPost, "/api/logout", nil, headers, cookie)
+	testkit.RequireStatus(t, logout, http.StatusOK)
+	require.Empty(t, logout.Result().Cookies())
+	testkit.RequireStatus(t, testkit.RequestWithHeaders(t, http.MethodGet, "/api/me", nil, headers), http.StatusUnauthorized)
+	testkit.RequireStatus(t, testkit.Request(t, http.MethodGet, "/api/me", nil, cookie), http.StatusOK)
 }
