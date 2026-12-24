@@ -37,8 +37,30 @@ function isValidVocabularyPayload(payload) {
     )
 }
 
+// These claims only select a cookie. The server verifies the token on each request.
+function sessionInfo(cookie) {
+    try {
+        const payload = cookie.value.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+        const { sub, exp, jti } = JSON.parse(atob(payload))
+        if (!sub || !Number.isFinite(exp)) return null
+        return { sub, exp, id: jti || `legacy:${sub}:${exp}` }
+    } catch {
+        return null
+    }
+}
+
 async function getAuthCookie(chromeApi = chrome) {
-    return (await readCookie(chromeApi, 'auth')) || readCookie(chromeApi, 'auth_extension')
+    const extension = await readCookie(chromeApi, 'auth_extension')
+    const website = await readCookie(chromeApi, 'auth')
+    if (!website) return extension
+    if (!extension) return website
+
+    const current = sessionInfo(website)
+    const renewal = sessionInfo(extension)
+    if (current && renewal && current.sub === renewal.sub && current.id === renewal.id && renewal.exp > current.exp) {
+        return extension
+    }
+    return website
 }
 
 function readCookie(chromeApi, name) {
@@ -63,12 +85,8 @@ async function readJson(response) {
 }
 
 const renewingSessions = new Set()
-const renewalWindowSeconds = 30 * 24 * 60 * 60 - 60
 
 async function renewSession(cookie, chromeApi, fetchApi) {
-    // The website cookie retains priority until it expires, even after an extension renewal.
-    const previous = await readCookie(chromeApi, 'auth_extension')
-    if (previous?.expirationDate > Date.now() / 1000 + renewalWindowSeconds) return
     if ((await getAuthCookie(chromeApi))?.value !== cookie.value) return
     const response = await fetchApi(TERMORIZE_ORIGIN + '/api/session/renew', {
         method: 'POST',

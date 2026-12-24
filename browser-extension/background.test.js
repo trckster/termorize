@@ -677,3 +677,27 @@ it('uses the extension renewal when the original website cookie expires', async 
     await saveVocabulary(validPayload, { chromeApi, fetchApi })
     assert.equal(authorization, 'Bearer extended')
 })
+
+it('uses the newer signed expiry only within the same login, including legacy cookies', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const cookie = (jti, exp) => ({
+        value: 'header.' + Buffer.from(JSON.stringify({ jti, sub: '42', exp })).toString('base64url') + '.signature',
+    })
+    for (const [website, extension, expected] of [
+        [cookie('a', now - 1), cookie('a', now + 600), 'auth_extension'],
+        [cookie(undefined, now - 1), cookie('legacy:42:' + (now - 1), now + 600), 'auth_extension'],
+        [cookie('a', now + 600), cookie('a', now + 300), 'auth'],
+        [cookie('a', now + 300), cookie('b', now + 600), 'auth'],
+    ]) {
+        const cookies = { auth: website, auth_extension: extension }
+        const chromeApi = chromeWithCookie()
+        chromeApi.cookies.get = ({ name }, callback) => callback(cookies[name])
+        const requests = []
+        const fetchApi = async (_url, options) => {
+            requests.push(options.headers.Authorization)
+            return new Response(null, { status: 201 })
+        }
+        await saveVocabulary(validPayload, { chromeApi, fetchApi })
+        assert.deepEqual(requests, ['Bearer ' + cookies[expected].value])
+    }
+})
